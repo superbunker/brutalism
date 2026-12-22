@@ -10,7 +10,7 @@
   body { background: #d9d5cb; color: #1d1b19; font: 14px/1.3 ui-monospace, Menlo, Consolas, monospace;
          display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
   #stage { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
-  canvas { image-rendering: pixelated; border: 2px solid #1d1b19; background: #fff; display: block; }
+  canvas { border: 2px solid #1d1b19; background: #fff; display: block; }
   #stage.close { display: block; overflow: auto; }
   #stage.close canvas { cursor: zoom-out; } canvas { cursor: zoom-in; }
   #status { min-width: 9ch; }
@@ -30,11 +30,11 @@
   <input id="seed" autocomplete="off" spellcheck="false" maxlength="80">
   <button type="submit">Draw</button>
   <button type="button" id="random">New random seed</button>
-  <label for="size">Pixels</label>
+  <label for="size">Size</label>
   <select id="size">
-    <option value="6">Fine (3840 x 2400)</option>
-    <option value="3">Medium (1920 x 1200)</option>
-    <option value="1.5">Chunky (960 x 600)</option>
+    <option value="3">Preview (1920 x 1200)</option>
+    <option value="6" selected>Full (3840 x 2400)</option>
+    <option value="12">Poster (7680 x 4800)</option>
   </select>
   <button type="button" id="save">Download PNG</button>
   <span id="status" role="status"></span>
@@ -72,10 +72,11 @@ const Brutalism = (() => {
   // ---------------------------------------------------------------- mesh
   // Units are metres. Local axes: x right, y up, -z is the front.
   class Mesh {
-    constructor() { this.v = []; this.vn = []; this.rocks = [0]; this.rock = false; this.obj = []; this.smooth = []; this.id = 0; this.held = false; this.at(0, 0, 0, 0); }
+    constructor() { this.v = []; this.vn = []; this.mats = [0]; this.mat = 0; // 0 concrete, 1 rock, 2 plant, 3 figure
+      this.obj = []; this.smooth = []; this.id = 0; this.held = false; this.at(0, 0, 0, 0); }
     at(x, y, z, yaw, k = 1) { this.k = k; this.ox = x; this.oy = y; this.oz = z; this.c = Math.cos(yaw); this.s = Math.sin(yaw); return this; }
     at2(x, z, fn) { const a = this.ox, b = this.oz; this.ox += (x * this.c + z * this.s) * this.k; this.oz += (z * this.c - x * this.s) * this.k; fn(); this.ox = a; this.oz = b; }
-    begin() { if (!this.held) this.rocks[++this.id] = this.rock ? 1 : 0; }
+    begin() { if (!this.held) this.mats[++this.id] = this.mat; }
     group(fn) { this.begin(); const was = this.held; this.held = true; fn(); this.held = was; }
     tri(p, q, r, smooth, normals) {
       for (const [x, y, z] of [p, q, r])
@@ -93,7 +94,7 @@ const Brutalism = (() => {
       this.quad(...lo); this.quad(...hi);
     }
     // Surface of revolution. profile = [[radius, height], ...] from bottom to top.
-    lathe(x, y, z, profile, n = 64) {
+    lathe(x, y, z, profile, n = 96) {
       this.begin();
       const pt = (p, i) => { const a = i / n * Math.PI * 2; return [x + Math.cos(a) * p[0], y + p[1], z + Math.sin(a) * p[0]]; };
       for (let k = 0; k + 1 < profile.length; k++) {
@@ -128,9 +129,9 @@ const Brutalism = (() => {
       });
     }
     // Weathered granite: a rounded, lopsided block.
-    boulder(r, q) {
+    boulder(r, q, n = 7) {
       this.begin();
-      const n = 5, e = r.r(2.6, 5), a = q * r.r(.8, 1.35), b = q * r.r(.65, 1.15), c = q * r.r(.8, 1.2), t = r.r(-.35, .35), s = r.r(-.3, .3);
+      const e = r.r(2.6, 5), a = q * r.r(.8, 1.35), b = q * r.r(.65, 1.15), c = q * r.r(.8, 1.2), t = r.r(-.35, .35), s = r.r(-.3, .3);
       const pt = d => { const k = Math.pow(Math.abs(d[0]) ** e + Math.abs(d[1]) ** e + Math.abs(d[2]) ** e, -1 / e), g = d.map(v => v * k), y = g[1] * b;
         const l = g.map((v, i) => Math.sign(v) * Math.abs(v) ** (e - 1) / [a, b, c][i]), m = Math.hypot(...l) || 1;
         return [[g[0] * a + y * t, y, g[2] * c + y * s], [l[0] / m, l[1] / m, l[2] / m]]; };
@@ -138,6 +139,31 @@ const Brutalism = (() => {
         const at = (u, v) => { const p = [Math.tan((u / n * 2 - 1) * Math.PI / 4), Math.tan((v / n * 2 - 1) * Math.PI / 4)], w = f & 1 ? 1 : -1, ax = f >> 1; return pt(ax === 0 ? [w, p[0], p[1]] : ax === 1 ? [p[0], w, p[1]] : [p[0], p[1], w]); };
         const k = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]; this.quad(...k.map(v => v[0]), true, k.map(v => v[1]));
       }
+    }
+    tube(p, q, r0, r1, n = 7) {
+      const d = q.map((v, i) => v - p[i]), l = Math.hypot(...d) || 1, a = Math.abs(d[1]) > l * .9 ? [1, 0, 0] : [0, 1, 0], cross = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      const u = cross(d, a), k = Math.hypot(...u), U = u.map(v => v / k), V = cross(d, U).map(v => v / l), nm = i => { const t = i / n * Math.PI * 2; return U.map((v, j) => v * Math.cos(t) + V[j] * Math.sin(t)); };
+      for (let i = 0; i < n; i++) { const a = nm(i), b = nm(i + 1), at = (o, m, r) => o.map((v, j) => v + m[j] * r); this.quad(at(p, a, r0), at(p, b, r0), at(q, b, r1), at(q, a, r1), true, [a, b, b, a]); }
+    }
+    burst(r, p, q, n, up) { // a rosette of blades
+      for (let i = 0; i < n; i++) {
+        const t = r.r(0, Math.PI * 2), y = r.r(up, 1), h = Math.sqrt(Math.max(0, 1 - y * y)), d = [Math.cos(t) * h, y, Math.sin(t) * h], l = q * r.r(.7, 1.1), w = q * .085, s = [-Math.sin(t) * w, 0, Math.cos(t) * w];
+        this.tri([p[0] - s[0], p[1], p[2] - s[2]], [p[0] + s[0], p[1], p[2] + s[2]], [p[0] + d[0] * l, p[1] + d[1] * l, p[2] + d[2] * l], true);
+      }
+    }
+    joshua(r) {
+      this.group(() => {
+        const grow = (p, d, l, w, k) => {
+          const q = p.map((v, i) => v + d[i] * l); this.tube(p, q, w, w * .82);
+          if (k <= 0 || k < 3 && r.yes(.22)) { this.burst(r, q, r.r(.75, 1), 34, -.55); return; }
+          for (let i = 0, n = r.i(2, 3), a = r.r(0, 6.28); i < n; i++) { const t = a + i / n * 6.28 + r.r(-.4, .4), e = [d[0] * .5 + Math.cos(t) * .75, d[1] * .5 + r.r(.35, .8), d[2] * .5 + Math.sin(t) * .75], g = Math.hypot(...e); grow(q, e.map(v => v / g), l * r.r(.55, .8), w * .8, k - 1); }
+        };
+        grow([0, -.5, 0], [r.r(-.12, .12), 1, r.r(-.12, .12)], r.r(2.2, 3.4), r.r(.24, .34), 3);
+      });
+    }
+    figure(r) { // a robed walker, a little under two metres
+      const h = r.r(.92, 1.06), w = r.r(.9, 1.15); this.lathe(0, 0, 0, [[.36 * w, 0], [.27 * w, .75 * h], [.25 * w, 1.3 * h], [.1, 1.46 * h], [.1, 1.5 * h], [.14, 1.6 * h], [.12, 1.72 * h], [0, 1.79 * h]], 9);
+      if (r.yes(.3)) this.tube([.42, 0, 0], [.36, 1.9 * h, 0], .02, .02, 4);
     }
     stairs(x, y, zFront, zBack, w, h, n) {
       this.group(() => { const run = (zBack - zFront) / n;
@@ -152,7 +178,7 @@ const Brutalism = (() => {
 
   // A block with structure on its faces: ribs, belts or trays that follow the batter.
   function mass(m, r, x, y, z, w, h, d, tw = 1, td = 1, busy = .85) {
-    m.box(x, y, z, w, h, d, { tw, td });
+    m.box(x, y, z, w, h, d, { tw, td }); roof(m, r, x, y + h, z, w * tw, d * td);
     if (!r.yes(busy) || m.k < .3) return; // too small to carry lines
     const kind = r.i(0, 3), deep = Math.min(w, d, h) * r.r(.05, .12), pitch = Math.max(Math.min(w, d) * r.r(.09, .2), 5);
     const rib = (hh, y0) => {
@@ -168,9 +194,16 @@ const Brutalism = (() => {
     else { belt(r.r(.7, .86), h * .1, deep * 1.6); belt(r.r(.2, .45), h * .05, deep); }
   }
 
+  // Vents, tanks and masts: the clutter that makes a roof a roof.
+  function roof(m, r, x, y, z, w, d) {
+    if (Math.min(w, d) < 16 || m.k < .35) return;
+    for (let i = r.i(2, 6); i > 0; i--) { const a = r.r(2, 6), px = x + r.r(-.38, .38) * w, pz = z + r.r(-.38, .38) * d; if (r.yes(.25)) m.lathe(px, y - .5, pz, [[a * .5, 0], [a * .5, a * .8], [a * .35, a]], 20); else m.box(px, y - .5, pz, a * r.r(.7, 1.8), a * r.r(.5, 1.1), a); }
+    if (r.yes(.4)) { const px = x + r.r(-.3, .3) * w, pz = z + r.r(-.3, .3) * d, h = r.r(12, 34); m.box(px, y, pz, .7, h, .7); m.box(px, y + h * .7, pz, 4.5, .4, .4); m.box(px, y + h * .84, pz, 3, .4, .4); }
+  }
+
   function crown(m, r, x, y, z, w, d, h) {
     switch (r.i(0, 4)) {
-      case 0: m.box(x, y, z, w * 1.18, h * .10, d * 1.18); break;
+      case 0: m.box(x, y, z, w * 1.18, h * .10, d * 1.18); roof(m, r, x, y + h * .1, z, w, d); break;
       case 1: for (const s of [-1, 1]) m.box(x + s * w * .32, y, z, w * .16, h * r.r(.15, .3), d * .8); break;
       case 2: m.box(x, y, z, w * .5, h * .09, d * .5); m.box(x, y + h * .09, z, w * .85, h * .11, d * .85, { tw: .92, td: .92 }); break;
       case 3: { const R = Math.min(w, d) * .36; m.lathe(x, y, z, dome(R, h * .06)); break; }
@@ -205,7 +238,7 @@ const Brutalism = (() => {
       }
       crown(m, r, 0, y, 0, w * 1.1, d * 1.1, H * .8);
       const sw = W0 * r.r(.1, .2);
-      m.stairs(0, BASE, -D0 / 2 - first * 1.5, -D0 * .4, sw, first - BASE, 9);
+      m.stairs(0, BASE, -D0 / 2 - first * 1.5, -D0 * .4, sw, first - BASE, Math.max(8, Math.round((first - BASE) / 1.3)));
       for (const s of [-1, 1]) m.box(s * sw * .72, BASE, -D0 / 2 - first * .5, sw * .28, first * 1.25, first * 1.7, { td: .7, sz: first * .2 });
       if (r.yes(.6)) for (const s of [-1, 1]) m.box(s * W0 * .52, BASE, -D0 * .4, W0 * .12, H * r.r(.55, .95), W0 * .12, { tw: .72, td: .72 });
     },
@@ -277,7 +310,7 @@ const Brutalism = (() => {
       for (let i = r.i(1, 3); i > 0; i--) { const h = H * r.r(.07, .15); mass(m, r, 0, y, 0, gap + w * 2 * r.r(.9, 1.3), h, d * r.r(.8, 1.3), 1, 1, .6); top = y + h; y += h * r.r(1.35, 1.9); }
       crown(m, r, 0, top - 2, 0, gap + w, d * .5, H + BASE - top + H * .3);
       if (r.yes(.45)) { const R = gap * .27, cy = H * .36, p = []; for (let i = 0; i <= 14; i++) { const a = -Math.PI / 2 + Math.PI * i / 14; p.push([Math.cos(a) * R, Math.sin(a) * R]); } m.lathe(0, cy, 0, p); m.box(0, BASE, 0, R * .5, cy - R * .9 - BASE, R * .5); }
-      m.stairs(0, BASE, -d * 1.6, -d * .3, gap * 1.1, 22, 6);
+      m.stairs(0, BASE, -d * 1.6, -d * .3, gap * 1.1, 22, 18);
     },
 
     drums(m, r) { // fused cylinders: a fort with no corners to undermine
@@ -353,9 +386,16 @@ const Brutalism = (() => {
 
   // p is depth into a landform: 0 at its foot, 1 at its heart. Returns 0..~1.
   const landforms = {
-    mesa: (N, p, x, z, r) => { p += (N.n(x / (r * .05), z / (r * .05)) - .5) * .05; return .32 * step(0, .36, p) + .4 * step(.34, .385, p) + .24 * step(.56, .6, p) + .05 * N.fbm(x / r * 6, z / r * 6, 3); },
+    mesa: (N, p, x, z, r) => { p += (N.n(x / (r * .07), z / (r * .07)) - .5) * .05; return .32 * step(0, .36, p) + .4 * step(.32, .41, p) + .24 * step(.55, .63, p) + .05 * N.fbm(x / r * 6, z / r * 6, 3); },
     range: (N, p, x, z, r) => Math.pow(clamp(p * 1.25), 1.15) * (.35 + .95 * N.ridge(x / (r * .42), z / (r * .42), 5)),
-    granite: (N, p, x, z, r) => { const q = clamp(p * 1.2), b = Math.abs(2 * N.fbm(x / (r * .16), z / (r * .16), 3) - 1); return Math.sqrt(q) * (.62 + .3 * N.fbm(x / (r * .4), z / (r * .4), 2)) + Math.min(q * 3, 1) * (.16 - b * .5) * .7; },
+    granite: (N, p, x, z, r) => { // domes split along two sets of joints into rounded blocks
+      const q = clamp(p * 1.2); let h = Math.sqrt(q) * (.6 + .3 * N.fbm(x / (r * .4), z / (r * .4), 2));
+      for (const [g, amp, t] of [[r * .15, .15, .5], [r * .062, .06, 1.1]]) {
+        const X = (x * Math.cos(t) + z * Math.sin(t)) / g + 1.1 * N.n(x / g * .5, z / g * .5), Z = (z * Math.cos(t) - x * Math.sin(t)) / g + 1.1 * N.n(x / g * .5 + 50, z / g * .5), i = Math.floor(X), u = X - i, Y = Z + N.n(i * 3.7, 1.5) * 3, k = Math.floor(Y), v = Y - k;
+        const a = Math.abs(2 * u - 1), b = Math.abs(2 * v - 1); h += amp * Math.min(1, q * 4) * ((1 - a * a * a * a) * (1 - b * b * b * b) - .5 + 1.1 * (N.n(i * 5.3 + .5, k * 7.1 + .5) - .5));
+      }
+      return Math.max(0, h);
+    },
     spires: (N, p, x, z, r) => { const s = N.fbm(x / (r * .15), z / (r * .15), 3); return .3 * step(0, .5, p) + step(.12, .3, p) * step(.47, .57, s) * (.35 + .5 * clamp(p) + .25 * s); },
   };
 
@@ -376,7 +416,7 @@ const Brutalism = (() => {
       const wob = N.fbm(x / R * 1.6, z / R * 1.6, 4) - .5, near = step(D * .08, D * .45, z);
       let ramp = y0 * step(D * .3, Math.max(D * .45, D - Z * 1.15), z);
       if (z < D) ramp = Math.min(ramp, eye * .5 + Math.max(0, y0 - eye * .5) * z / D); // stay below the viewer
-      const d = N.ridge((x + z * .35) / grain / 1.7, z / grain * 1.3 + wob, 2), soft = d * d * dune * near + N.fbm(x / 23, z / 23, 3) * 1.6 * near;
+      const d = N.fbm((x + z * .35) / grain / 1.5, z / grain * 1.2 + wob * .5, 2), soft = 2.6 * d * d * dune * near + N.n(x / 34, z / 34) * 1.8 * near; // rounded crests: sharp ones snag on the grid
       let rock = 0;
       for (const L of lumps) {
         const a = (x - L.x) / (L.r * L.wide), b = (z - L.z) / L.r; if (a * a + b * b > 1.7) continue;
@@ -403,7 +443,7 @@ const Brutalism = (() => {
 
   // A mesh of the land, spaced to suit the camera: fine near, coarse far.
   function drape(land, cam) {
-    const nx = 512, nz = 256, z0 = Math.max(4, Math.min(cam.D * .07, cam.eye * cam.F / (H - cam.HY) * .7)), q = Math.log(land.far / z0), half = W / cam.F * .5 * 1.45;
+    const nx = 448, nz = 384, z0 = Math.max(4, Math.min(cam.D * .07, cam.eye * cam.F / (H - cam.HY) * .7)), q = Math.log(land.far / z0), half = W / cam.F * .5 * 1.45;
     const P = new Float64Array((nx + 1) * (nz + 1) * 3), Q = new Float32Array(P.length), id = (i, j) => j * (nx + 1) + i;
     for (let j = 0; j <= nz; j++) { const z = z0 * Math.exp(q * j / nz); for (let i = 0; i <= nx; i++) { const k = id(i, j) * 3, x = (i / nx * 2 - 1) * half * z; P[k] = x; P[k + 1] = land.height(x, z); P[k + 2] = z; } }
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
@@ -411,10 +451,12 @@ const Brutalism = (() => {
       const ax = P[r] - P[l], ay = P[r + 1] - P[l + 1], bx = P[f] - P[n], by = P[f + 1] - P[n + 1], bz = P[f + 2] - P[n + 2];
       const x = -ay * bz, y = ax * bz, z = ay * bx - ax * by, d = Math.hypot(x, y, z) || 1; Q.set([x / d, y / d, z / d], id(i, j) * 3);
     }
-    const v = new Float64Array(nx * nz * 18), vn = new Float32Array(v.length); let t = 0;
+    for (let pass = 0; pass < 2; pass++) { const O = Q.slice(); for (let j = 1; j < nz; j++) for (let i = 1; i < nx; i++) { const k = id(i, j) * 3; let l = 0; for (let a = 0; a < 3; a++) { const o = k + a; Q[o] = O[o] * 2 + O[o - 3] + O[o + 3] + O[o - (nx + 1) * 3] + O[o + (nx + 1) * 3]; l += Q[o] * Q[o]; } l = Math.sqrt(l) || 1; for (let a = 0; a < 3; a++) Q[k + a] /= l; } }
+    const v = new Float32Array(nx * nz * 18), vn = new Float32Array(v.length); let t = 0;
     const put = k => { k *= 3; for (let a = 0; a < 3; a++) { v[t] = P[k + a]; vn[t++] = Q[k + a]; } };
     (function split(i0, i1, j0, j1) { // already in tree order, so no sorting later
-      if (i1 - i0 === 1 && j1 - j0 === 1) { const a = id(i0, j0), b = id(i1, j0), c = id(i1, j1), d = id(i0, j1); put(a); put(b); put(c); put(a); put(c); put(d); return; }
+      if (i1 - i0 === 1 && j1 - j0 === 1) { const a = id(i0, j0), b = id(i1, j0), c = id(i1, j1), d = id(i0, j1); // fold each cell along its flatter diagonal, so slopes do not come out saw-toothed
+        if (Math.abs(P[a * 3 + 1] - P[c * 3 + 1]) <= Math.abs(P[b * 3 + 1] - P[d * 3 + 1])) { put(a); put(b); put(c); put(a); put(c); put(d); } else { put(a); put(b); put(d); put(b); put(c); put(d); } return; }
       if (i1 - i0 > (j1 - j0)) { const m = i0 + i1 >> 1; split(i0, m, j0, j1); split(m, i1, j0, j1); } else { const m = j0 + j1 >> 1; split(i0, i1, j0, m); split(i0, i1, m, j1); }
     })(0, nx, 0, nz);
     return { v, vn, count: nx * nz * 2, sorted: true };
@@ -489,8 +531,8 @@ const Brutalism = (() => {
     }
 
     // Boulders: heaped on granite, scattered at the foot of anything else.
-    const b = stream(seed, 'boulders'); m.rock = true;
-    const drop = (x, z, q, lift) => { const g = [ground(x, z), ground(x - q, z), ground(x + q, z), ground(x, z - q), ground(x, z + q)], low = Math.min(...g); if (Math.max(...g) - low > q * 2.4) return; m.at(x, low + q * lift, z, b.r(0, 3)); m.boulder(b, q); };
+    const b = stream(seed, 'boulders'); m.mat = 1;
+    const drop = (x, z, q, lift, fine = 7) => { const g = [ground(x, z), ground(x - q, z), ground(x + q, z), ground(x, z - q), ground(x, z + q)], low = Math.min(...g); if (Math.max(...g) - low > q * 2.4) return; m.at(x, low + q * lift, z, b.r(0, 3)); m.boulder(b, q, fine); };
     if (land.kind === 'granite') {
       for (let i = b.i(24, 38); i > 0; i--) {
         const L = b.yes(.8) ? land.lumps[Math.floor(b.f() * Math.min(3, land.lumps.length))] : b.pick(land.lumps), a = b.r(Math.PI * .95, Math.PI * 2.05), e = L.r * b.r(.35, 1.05);
@@ -499,12 +541,48 @@ const Brutalism = (() => {
         for (let j = b.i(5, 11), n = j; j > 0; j--) drop(px + b.r(-2.4, 2.4) * q, pz + b.r(-1.6, 1.6) * q, q * b.r(.4, 1.1), j < n * .3 ? b.r(.9, 1.4) : b.r(.1, .5));
       }
     }
-    for (let i = b.i(20, 60); i > 0; i--) { const z = D * b.r(.2, 1.3), x = b.r(-.55, .55) * W * z / F, q = b.r(.8, 3.4) * (b.yes(.15) ? 2 : 1); if (Math.hypot(x, z) > 40) drop(x, z, q, .25); }
+    for (let i = b.i(20, 60); i > 0; i--) { const z = D * b.r(.2, 1.3), x = b.r(-.55, .55) * W * z / F, q = b.r(.8, 3.4) * (b.yes(.15) ? 2 : 1); if (Math.hypot(x, z) > 40) drop(x, z, q, .25, 10); }
+
+    // A road, laid slab by slab along a spline from the viewer to the door.
+    const w = stream(seed, 'road'), [gx, gz] = local(0, -Z * 1.04), end = [gx + cx, gz + D], road = []; m.mat = 0;
+    if (end[1] > 90 && w.yes(.8)) {
+      const z0 = Math.max(14, eye * F / (H - HY) * .8), wide = w.r(9, 17); let at, gentle = 1e9;
+      for (let k = 0; k < 12 && gentle > .22; k++) { // survey a few routes and keep the gentlest
+        const s = w.sign(), a = [s * z0 * W / F * w.r(.05, .4), z0], b = [a[0] + s * w.r(-.2, .5) * D * .4, z0 + (end[1] - z0) * .45], c = [end[0] - s * D * w.r(0, .3), z0 + (end[1] - z0) * .72];
+        const go = t => { const u = 1 - t; return [0, 1].map(k => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * end[k]); };
+        let steep = 0, p = go(0), h = ground(...p); for (let i = 1; i <= 60; i++) { const q = go(i / 60), g = ground(...q); steep = Math.max(steep, Math.abs(g - h) / Math.hypot(q[0] - p[0], q[1] - p[1])); p = q; h = g; }
+        if (steep < gentle) { gentle = steep; at = go; }
+      }
+      let len = 0; for (let i = 0; i < 40; i++) { const p = at(i / 40), q = at((i + 1) / 40); len += Math.hypot(p[0] - q[0], p[1] - q[1]); }
+      const n = Math.min(110, Math.round(len / 8)), rim = i => { const t = i / n, p = at(t), q = at(t + .002), d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = (q[1] - p[1]) / d * wide / 2, nz = -(q[0] - p[0]) / d * wide / 2; return [p, [p[0] - nx, p[1] - nz], [p[0] + nx, p[1] + nz], Math.max(ground(p[0], p[1]), ground(p[0] - nx, p[1] - nz), ground(p[0] + nx, p[1] + nz)) + .35]; };
+      m.at(0, 0, 0, 0);
+      for (let i = 0; i < n; i++) {
+        const p = rim(i), q = rim(i + 1); road.push([...p[0], wide]); m.begin();
+        const A = [p[1][0], p[3], p[1][1]], B = [p[2][0], p[3], p[2][1]], C = [q[2][0], q[3], q[2][1]], E = [q[1][0], q[3], q[1][1]], low = v => [v[0], v[1] - 4, v[2]];
+        m.quad(A, B, C, E); m.quad(A, E, low(E), low(A)); m.quad(B, C, low(C), low(B)); m.quad(A, B, low(B), low(A));
+        if (i % 4 === 2) for (const v of [A, B]) { m.at(v[0], v[1], v[2], 0); m.box(0, -2, 0, .9, 5.4, .9, { tw: .8, td: .8 }); m.at(0, 0, 0, 0); }
+      }
+    }
+    // Slabs that fell off something, long ago.
+    for (let i = w.i(2, 8); i > 0; i--) { const z = D * w.r(.18, .8), x = w.r(-.5, .5) * W * z / F, q = w.r(3, 11); if (Math.abs(x - cx * z / D) < 14 || Math.abs(ground(x - q, z) - ground(x + q, z)) + Math.abs(ground(x, z - q) - ground(x, z + q)) > q) continue; m.at(x, ground(x, z), z, w.r(0, 3)); m.box(0, -q * .4, 0, q * w.r(.8, 2), q * w.r(.6, 1.1), q * w.r(.25, .7), { sx: q * w.r(-.4, .4), sz: q * w.r(-.2, .2) }); }
+
+    // People, for scale: at the door, on the road, and wandering.
+    const f = stream(seed, 'people'); m.mat = 3;
+    const crowd = (x, z, n, q) => { for (; n > 0; n--) { const a = x + f.r(-q, q), b = z + f.r(-q, q); if (b < 12) continue; m.at(a, ground(a, b) - .05 + (road.some(p => Math.hypot(p[0] - a, p[1] - b) < p[2] / 2) ? .4 : 0), b, f.r(0, 6)); m.figure(f); } };
+    crowd(end[0], end[1] - 14, f.i(8, 20), 26);
+    for (let i = f.i(4, 9); i > 0 && road.length; i--) { const p = f.pick(road); crowd(p[0], p[1], f.i(1, 4), p[2] * .3); }
+    for (let i = f.i(3, 7); i > 0; i--) { const z = D * f.r(.12, .8); crowd(f.r(-.42, .42) * W * z / F, z, f.i(1, 5), 3); }
+
+    // Joshua trees and scrub, thickest in front.
+    const g = stream(seed, 'plants'), clear = (x, z, q) => z > 12 && !road.some(p => Math.hypot(p[0] - x, p[1] - z) < p[2] / 2 + q), slope = (x, z) => Math.abs(ground(x + 1.5, z) - ground(x - 1.5, z)) + Math.abs(ground(x, z + 1.5) - ground(x, z - 1.5)), z1 = Math.max(16, eye * F / (H - HY)); m.mat = 2;
+    const sow = (n, reach, fn) => { for (; n > 0; n--) { const z = z1 * .9 + Math.pow(g.f(), 1.7) * (D * reach - z1 * .9), x = g.r(-.56, .56) * W * z / F; if (z > z1 * .8 && clear(x, z, 2) && slope(x, z) < 2.2) { m.at(x, ground(x, z), z, g.r(0, 6), g.r(.75, 1.35)); fn(); } } };
+    sow(g.yes(.75) ? g.i(12, 44) : g.i(0, 5), .95, () => m.joshua(g));
+    sow(g.i(90, 260), .8, () => { m.begin(); m.burst(g, [0, -.1, 0], g.r(.5, 1.3), 16, .15); });
 
     // Sun: from one side, usually over the viewer's shoulder.
     const u = stream(seed, 'sun'), suns = [];
     for (let i = 0; i < 5; i++) { const az = u.sign() * u.r(.55, 1.25), back = u.yes(.12) ? 1 : -1, el = u.r(.38, .78); suns.push([Math.sin(az) * Math.cos(el), Math.sin(el), back * Math.cos(az) * Math.cos(el)]); }
-    return { mesh: m, land, kind, F, HY, eye, D, suns };
+    return { mesh: m, land, kind, F, HY, eye, D, y0, suns };
   }
 
   // ---------------------------------------------------------------- tracing
@@ -531,7 +609,7 @@ const Brutalism = (() => {
       K[id * 2] = L; K[id * 2 + 1] = R; return id;
     };
     build(0, n);
-    const T = new Float64Array(n * 9), N = new Float32Array(n * 3), V = new Float32Array(n * 9), stack = new Int32Array(128);
+    const T = sorted ? new Float32Array(n * 9) : new Float64Array(n * 9), N = new Float32Array(n * 3), V = new Float32Array(n * 9), stack = new Int32Array(128);
     for (let i = 0; i < n; i++) {
       const t = order[i] * 9, o = i * 9; for (let a = 0; a < 3; a++) { T[o + a] = src[t + a]; T[o + 3 + a] = src[t + 3 + a] - src[t + a]; T[o + 6 + a] = src[t + 6 + a] - src[t + a]; }
       for (let a = 0; a < 9; a++) V[o + a] = vn[t + a];
@@ -570,70 +648,82 @@ const Brutalism = (() => {
   }
 
   // ---------------------------------------------------------------- picture
-  // Output is an index buffer, not colour, so palettes can be swapped instantly.
-  //   bits 0-1 tone (0 lit .. 3 darkest)   2-3 material   4-5 distance
-  //   6-7 pen: 0 none, 1 ink, 2 shade ruling, 3 fine line (joints, contours, stipple)
-  const SKY = 0, SAND = 1, CONCRETE = 2, ROCK = 3, GROUND = -3, NOTHING = -2;
+  // The drawing is kept as layers, not colour, so palettes can be swapped instantly.
+  // Six bytes a pixel: fill A, fill B, how much of B, haze, ruling, ink.
+  // A fill is tone (0 lit .. 3 darkest) + material * 4.
+  const LAYERS = 6, SKY = 0, SAND = 1, CONCRETE = 2, ROCK = 3, PLANT = 4, FIGURE = 5, GROUND = -3, NOTHING = -2;
 
   // Everything about a seed that does not depend on which rows are being drawn.
   function prepare(seed, scale) {
     const sc = compose(seed), m = sc.mesh, n = m.obj.length, sheet = drape(sc.land, sc);
     const g = accelerate(m.v, m.vn, n, false), l = accelerate(sheet.v, sheet.vn, sheet.count, true);
-    const obj = new Int32Array(n), smooth = new Uint8Array(n), box = new Float64Array((m.id + 1) * 6).fill(1e9), rock = Uint8Array.from(m.rocks);
+    const obj = new Int32Array(n), smooth = new Uint8Array(n), box = new Float64Array((m.id + 1) * 6).fill(1e9), mats = Uint8Array.from(m.mats);
     for (let i = 0; i < n; i++) { const t = g.order[i], o = obj[i] = m.obj[t]; smooth[i] = m.smooth[t]; for (let k = 0; k < 9; k++) { const a = k % 3, v = m.v[t * 9 + k]; box[o * 6 + a] = Math.min(box[o * 6 + a], v); box[o * 6 + 3 + a] = Math.min(box[o * 6 + 3 + a], -v); } }
 
-    // Each face gets a formwork grid whose spacing suits the size it is drawn at,
+    // Each concrete face gets a formwork grid whose spacing suits the size it is drawn at,
     // and some get openings.
-    const F = sc.F * scale, pu = new Float32Array(n), pv = new Float32Array(n), skin = new Uint8Array(n), skins = [], r = stream(seed, 'skins');
-    for (let o = 0; o <= m.id; o++) skins.push(r.f());
-    const pitch = (base, ppm, size) => { let p = base; while (p * ppm < 13) p *= 2; return p > size * .55 ? 0 : p; };
+    const F = sc.F * scale, pen = Math.max(.6, scale / 6), pu = new Float32Array(n), pv = new Float32Array(n), skin = new Uint8Array(n), door = new Float32Array(n), r = stream(seed, 'skins'), skins = [], doors = [];
+    for (let o = 0; o <= m.id; o++) { skins.push(r.f()); doors.push(r.f()); }
+    const pitch = (base, ppm, size) => { let p = base; while (p * ppm < 12 * pen) p *= 2; return p > size * .55 ? 0 : p; };
     // Half-width of each flat face, so its grid divides it evenly and nothing is cut at a corner.
     const span = new Map(), side = i => obj[i] + '|' + Math.round(Math.atan2(g.N[i * 3], g.N[i * 3 + 2]) * 50);
-    for (let i = 0; i < n; i++) if (!smooth[i] && !rock[obj[i]]) {
+    for (let i = 0; i < n; i++) if (!smooth[i] && !mats[obj[i]]) {
       const b = obj[i] * 6, q = i * 9, T = g.T, fx = g.N[i * 3], fz = g.N[i * 3 + 2], L = Math.hypot(fx, fz) || 1, cx = (box[b] - box[b + 3]) / 2, cz = (box[b + 2] - box[b + 5]) / 2, k = side(i); let e = span.get(k) || 0;
       for (const [a, c] of [[0, 0], [T[q + 3], T[q + 5]], [T[q + 6], T[q + 8]]]) e = Math.max(e, Math.abs((T[q] + a - cx) * fz - (T[q + 2] + c - cz) * fx) / L);
       span.set(k, e);
     }
     for (let i = 0; i < n; i++) {
-      const o = obj[i], b = o * 6; if (rock[o]) continue;
+      const o = obj[i], b = o * 6; if (mats[o]) continue;
       const cx = (box[b] - box[b + 3]) / 2, cy = (box[b + 1] - box[b + 4]) / 2, cz = (box[b + 2] - box[b + 5]) / 2, sx = -box[b + 3] - box[b], sy = -box[b + 4] - box[b + 1], sz = -box[b + 5] - box[b + 2];
-      const far = Math.max(20, cz), d = Math.hypot(cx, cy - sc.eye, cz), nx = g.N[i * 3], ny = g.N[i * 3 + 1], nz = g.N[i * 3 + 2];
-      const face = smooth[i] ? 1 : Math.max(.12, Math.abs(nx * cx + ny * (cy - sc.eye) + nz * cz) / d / (Math.hypot(nx, nz) || 1)), ppm = F / far;
+      const d = Math.hypot(cx, cy - sc.eye, cz), nx = g.N[i * 3], ny = g.N[i * 3 + 1], nz = g.N[i * 3 + 2], ppm = F / Math.max(20, cz);
       if (Math.abs(ny) > .8) continue;
-      pu[i] = pitch(6, ppm * face, Math.max(sx, sz)); pv[i] = pitch(3, ppm, sy);
+      const face = smooth[i] ? 1 : Math.max(.12, Math.abs(nx * cx + ny * (cy - sc.eye) + nz * cz) / d / (Math.hypot(nx, nz) || 1));
+      pu[i] = pitch(4.5, ppm * face, Math.max(sx, sz)); pv[i] = pitch(3, ppm, sy);
       if (pu[i] && !smooth[i]) { const w = span.get(side(i)) * 2; pu[i] = w / Math.max(1, Math.round((w / pu[i] - 1) / 2) * 2 + 1); }
-      const q = skins[o]; if (Math.min(sy, Math.max(sx, sz)) > 22 && pu[i] && pv[i]) skin[i] = q < .16 ? 1 : q < .27 ? 2 : q < .36 ? 3 : 0;
+      const q = skins[o], big = Math.min(sy, Math.max(sx, sz)) > 18; if (big && pu[i] && pv[i]) skin[i] = q < .2 ? 1 : q < .32 ? 2 : q < .42 ? 3 : 0;
+      if (big && !smooth[i] && doors[o] < .6 && span.get(side(i)) > 11 && Math.abs(box[b + 1] - sc.y0) < 9) door[i] = Math.min(sy * .5, 11 + doors[o] * 18);
     }
+
     // Take the first sun that actually reaches the building past the hills.
     let sun = sc.suns[0], best = -1;
     for (const c of sc.suns) {
       let lit = 0, seen = 0;
       for (let y = 40; y < sc.HY; y += 17) for (let x = 130; x < W - 130; x += 23) {
-        const dx = (x - W / 2) / sc.F, dy = (sc.HY - y) / sc.F, h = g.cast(0, sc.eye, 0, dx, dy, 1, false, 1e9); if (h.tri < 0 || rock[obj[h.tri]]) continue;
+        const dx = (x - W / 2) / sc.F, dy = (sc.HY - y) / sc.F, h = g.cast(0, sc.eye, 0, dx, dy, 1, false, 1e9); if (h.tri < 0 || mats[obj[h.tri]]) continue;
         const k = h.tri * 3, t = h.t; let a = g.N[k], b = g.N[k + 1], d = g.N[k + 2]; if (a * dx + b * dy + d > 0) { a = -a; b = -b; d = -d; } seen++;
         if (a * c[0] + b * c[1] + d * c[2] < .05) continue;
         const p = [dx * t + a * .1, sc.eye + dy * t + b * .1, t + d * .1]; if (!g.cast(...p, ...c, true, 1e9) && !l.cast(...p, ...c, true, 1e9)) lit++;
       }
       if (lit > best * seen) { best = lit / (seen || 1); sun = c; } if (best > .4) break;
     }
-    return { ...sc, sun, scale, F, HY: sc.HY * scale, W: W * scale, H: H * scale, g, l, obj, smooth, rock, box, pu, pv, skin, count: n };
+
+    // Sky: ruled lines that open out toward the horizon, and usually a moon.
+    const k = stream(seed, 'sky'), rules = [], moons = []; let y = 0, gap = 4.2; while (y < H) { rules.push(y * scale); y += gap / 6 * 6 / 4; gap *= 1.022; }
+    if (k.yes(.7)) { const R = k.r(24, 78); moons.push([k.r(.08, .92) * W, k.r(.06, .32) * H, R, k.r(-.7, .7)]); if (k.yes(.35)) { const q = moons[0]; moons.push([q[0] + k.sign() * R * k.r(1.5, 2.4), q[1] + R * k.r(-.6, .8), R * k.r(.12, .3), q[3]]); } }
+    return { ...sc, mesh: null, sun, scale, pen, F, HY: sc.HY * scale, W: W * scale, H: H * scale, g, l, obj, smooth, mats, box, pu, pv, skin, door, count: n, rules, moons: moons.map(q => [q[0] * scale, q[1] * scale, q[2] * scale, q[3]]) };
   }
 
   const hash = (x, y) => { let h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
+  // How much of a pixel a stroke covers: d = distance from its centre line, h = half its width.
+  const cover = (d, h) => { const v = h + .5 - d, top = h < .5 ? h * 2 : 1; return v <= 0 ? 0 : v > top ? top : v; };
+  const nearest = v => Math.abs(v - Math.round(v));
 
-  // Draw rows top..bottom. A few spare rows either side let lines cross band edges.
+  // Draw rows top..bottom. A few spare rows either side let lines cross strip edges.
   function band(P, top, bottom) {
-    const { F, HY, eye, D, sun, g, l, obj, smooth, rock, box, pu, pv, skin, count, W, H, scale } = P, M = 8;
-    const y0 = Math.max(0, top - M), y1 = Math.min(H, bottom + M), rows = y1 - y0, size = W * rows;
-    const tri = new Int32Array(size), inv = new Float64Array(size), px = new Uint8Array(size), cell = new Int32Array(size), rule = new Uint8Array(size), [lx, ly, lz] = sun;
-    for (let y = y0, i = 0; y < y1; y++) for (let x = 0; x < W; x++, i++) {
-      const dx = (x + .5 - W / 2) / F, dy = (HY - y - .5) / F;
+    const { F, HY, eye, D, sun, g, l, obj, smooth, mats, box, pu, pv, skin, door, count, W, H, pen, y0: level, land } = P, M = Math.ceil(9 * Math.max(1, pen)), NZ = land.N;
+    const y0 = Math.max(0, top - M), y1 = Math.min(H, bottom + M), rows = y1 - y0, size = W * rows, [lx, ly, lz] = sun;
+    const tri = new Int32Array(size), inv = new Float64Array(size), fill = new Uint8Array(size), turn = new Uint8Array(size);
+    const other = new Uint8Array(size), mix = new Uint8Array(size), haze = new Uint8Array(size), rule = new Uint8Array(size), ink = new Uint8Array(size);
+
+    // One look through the lens at a point on the sheet.
+    const S = { id: 0, t: 0, fill: 0, turn: 0, X: 0, Y: 0, Z: 0, fx: 0, fy: 0, fz: 0, ny: 0 };
+    function look(x, y) {
+      const dx = (x - W / 2) / F, dy = (HY - y) / F;
       let h = g.cast(0, eye, 0, dx, dy, 1, false, 1e9), t = h.t, id = h.tri, u = h.u, w = h.w, V = g.V, k = id;
       h = l.cast(0, eye, 0, dx, dy, 1, false, t);
       if (h.tri >= 0) { t = h.t; k = h.tri; id = k + count; u = h.u; w = h.w; V = l.V; }
       if (dy < 0 && -eye / dy < t) { t = -eye / dy; id = GROUND; }
-      if (id === -1) { tri[i] = NOTHING; continue; }
-      tri[i] = id; inv[i] = 1 / t;
+      if (id === -1) { S.id = NOTHING; S.fill = 0; S.t = 1e9; return; }
       let nx = 0, ny = 1, nz = 0, fx = 0, fy = 1, fz = 0;
       if (id >= 0) {
         const N = id < count ? g.N : l.N, o = k * 9, v = 1 - u - w; fx = N[k * 3]; fy = N[k * 3 + 1]; fz = N[k * 3 + 2];
@@ -641,87 +731,178 @@ const Brutalism = (() => {
         nx = V[o] * v + V[o + 3] * u + V[o + 6] * w; ny = V[o + 1] * v + V[o + 4] * u + V[o + 7] * w; nz = V[o + 2] * v + V[o + 5] * u + V[o + 8] * w;
         const q = Math.hypot(nx, ny, nz); if (q < .5) { nx = fx; ny = fy; nz = fz; } else { const s = (nx * fx + ny * fy + nz * fz < 0 ? -1 : 1) / q; nx *= s; ny *= s; nz *= s; }
       }
-      const X = dx * t, Y = eye + dy * t, Z = t, lit = nx * lx + ny * ly + nz * lz, e = .03 + t * 3e-5, land = id >= count, stone = land || id >= 0 && rock[obj[id]];
-      let cast = false;
+      const X = dx * t, Y = eye + dy * t, Z = t, isLand = id >= count, m = id >= 0 && !isLand ? mats[obj[id]] : 0;
+      const mat = id === GROUND || isLand && ny > .84 ? SAND : isLand ? ROCK : m === 0 ? CONCRETE : m === 1 ? ROCK : m === 2 ? PLANT : FIGURE;
+      const lit = nx * lx + ny * ly + nz * lz, e = .03 + t * 3e-5; let cast = false;
       if (lit > .02 && t < D * 9) { const ox = X + fx * e, oy = Y + fy * e, oz = Z + fz * e; cast = g.cast(ox, oy, oz, lx, ly, lz, true, 1e9) || l.cast(ox, oy, oz, lx, ly, lz, true, 1e9); }
-      const dark = lit <= .02 || cast, far = t / D * (.92 + .16 * hash(x, y)), mat = id === GROUND || land && ny > .86 ? SAND : stone ? ROCK : CONCRETE;
-      let tone = mat === SAND ? (dark ? 2 : lit < .3 ? 1 : 0) : dark ? (ny < -.3 || lit < -.5 ? 3 : 2) : lit > .5 || ny > .9 ? 0 : 1;
+      const dark = lit <= .02 || cast;
+      const tone = mat === FIGURE ? 3 : mat === SAND ? (dark ? 2 : lit < .3 ? 1 : 0) : mat === PLANT ? (dark ? 2 : 1) : dark ? (ny < -.3 || lit < -.5 ? 3 : 2) : lit > .5 || ny > .9 ? 0 : 1;
+      S.id = id; S.t = t; S.fill = tone | mat << 2; S.X = X; S.Y = Y; S.Z = Z; S.fx = fx; S.fy = fy; S.fz = fz; S.ny = ny;
       // Which way the shade is ruled: cast shadows upright, faces by the way they turn, ground level.
-      rule[i] = mat === SAND ? 2 : ny < -.5 || ny > .8 ? 2 : cast ? 3 : nx < 0 ? 0 : 1;
-      if (land && mat === ROCK && ny < .8) { let c = 3; while (c * F / t < 15) c *= 2; cell[i] = Math.floor(Y / c) + c * 4096; }
-      else if (id >= 0 && !stone && pv[id]) {
-        const o = obj[id] * 6, cx = (box[o] - box[o + 3]) / 2, cz = (box[o + 2] - box[o + 5]) / 2, L = Math.hypot(fx, fz) || 1;
-        const a = smooth[id] ? Math.atan2(Z - cz, X - cx) * (-box[o + 3] - box[o]) / 2 : ((X - cx) * fz - (Z - cz) * fx) / L, b = Y - box[o + 1];
-        const cu = pu[id] ? a / pu[id] + 1000.5 : 0, cv = b / pv[id], iu = Math.floor(cu), iv = Math.floor(cv), qu = cu - iu, qv = cv - iv, s = skin[id];
-        cell[i] = iu * 4096 + iv + 1;
-        if (iv > 0 && b < -box[o + 4] - box[o + 1] - pv[id]) {
-          if (s === 1 && qu > .3 && qu < .7 && qv > .18 && qv < .82 || s === 2 && qv > .3 && qv < .72 && iv % 2 || s === 3 && qu > .36 && qu < .64 && iv % 4) tone = 3 | 4;
-        }
-      }
-      if (tone & 4) { tone = 3; rule[i] = 9; }
-      px[i] = tone | mat << 2 | (far < 1.7 ? 0 : far < 3.2 ? 1 : 2) << 4;
+      S.turn = mat === SAND ? 2 : ny < -.5 || ny > .8 ? 2 : cast ? 3 : nx < 0 ? 0 : 1;
     }
 
-    // Ink. 1/depth is linear across a flat face, so extending each face one pixel
-    // tells a real gap (contour) from two faces that simply meet (crease).
-    const pen = new Uint8Array(size), extend = (id, x, y) => {
+    // Surface drawing: everything measured in the material's own coordinates, inked by its
+    // true distance on the page.
+    const byte = v => v <= 0 ? 0 : v >= 1 ? 255 : v * 255 | 0, q = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    function slide(x, y) { // the same surface one pixel right, and one pixel down
+      const dx = (x - W / 2) / F, dy = (HY - y) / F, { fx, fy, fz } = S, k = fx * S.X + fy * (S.Y - eye) + fz * S.Z;
+      const a = k / (fx * (dx + 1 / F) + fy * dy + fz), b = k / (fx * dx + fy * (dy - 1 / F) + fz);
+      q[0] = (dx + 1 / F) * a; q[1] = eye + dy * a; q[2] = a; q[3] = dx * b; q[4] = eye + (dy - 1 / F) * b; q[5] = b;
+    }
+    // Evenly spaced lines whose spacing doubles with distance, new ones fading in.
+    const ladder = (value, grad, base, want, half) => {
+      const raw = base / grad; let k = 1; while (k * raw < want && k < 4096) k *= 2;
+      const c = value / (base * k), px = k * raw, n = Math.round(c), a = cover(Math.abs(c - n) * px, half); return a * (n & 1 ? clamp((px - want) / want) : 1);
+    };
+    function draw(i, x, y) {
+      const { id, X, Y, Z, t } = S, mat = S.fill >> 2; let a = 0;
+      if (id < 0 && id !== GROUND || mat > ROCK) return 0;
+      if (mat === SAND) {
+        const patch = clamp((NZ.fbm(X / 70 + 9, Z / 45, 2) - .47) * 7);
+        if (patch > 0 && t < D * 1.3) { const f = (x, z) => z + 5 * NZ.n(x / 13, z / 21) + 1.4 * NZ.n(x / 3.7, z / 6), p = f(X, Z), k = Math.max(1e-6, eye) * F, gr = t * t / k; slide(x, y); const r = Math.hypot(f(q[0], q[2]) - p, f(q[3], q[5]) - p) || gr; if (S.fy > .2) a = ladder(p, r, .55, 8 * pen, .36 * pen) * patch * .75; }
+        return a;
+      }
+      slide(x, y);
+      if (mat === ROCK) {
+        const steep = clamp((.86 - S.ny) * 8), grad = Math.hypot(q[1] - Y, q[4] - Y) || 1e-6;
+        if (id >= count) a = ladder(Y + 2.2 * NZ.n(X / 31, Z / 31), grad, 1.5, 9 * pen, .36 * pen) * steep * .8;
+        if (t < D * 1.8) { // joints and cracks
+          const s = id >= count ? 30 : 9, f = (x, y, z) => NZ.fbm((x * .8 + z * .6) / s, y / (s * 4.5) + (x - z) / s * .1, 2) - .5, v = f(X, Y, Z), gr = Math.hypot(f(q[0], q[1], q[2]) - v, f(q[3], q[4], q[5]) - v) || 1;
+          const on = clamp((NZ.n(X / s * .7 + 40, Y / s * .7 + Z / s * .5) - .52) * 7); a = Math.max(a, cover(Math.abs(v) / gr,   .5 * pen) * on * 1.5);
+        }
+        return a;
+      }
+      if (!pv[id]) return 0;
+      const o = obj[id] * 6, cx = (box[o] - box[o + 3]) / 2, cz = (box[o + 2] - box[o + 5]) / 2, L = Math.hypot(S.fx, S.fz) || 1, round = smooth[id], R = (-box[o + 3] - box[o]) / 2;
+      const across = (x, z) => round ? Math.atan2(z - cz, x - cx) * R : ((x - cx) * S.fz - (z - cz) * S.fx) / L;
+      const u = across(X, Z), b = Y - box[o + 1], tall = -box[o + 4] - box[o + 1], gu = Math.hypot(across(q[0], q[2]) - u, across(q[3], q[5]) - u) || 1e-6, gv = Math.hypot(q[1] - Y, q[4] - Y) || 1e-6;
+      const cu = pu[id] ? u / pu[id] + 1000.5 : .5, cv = b / pv[id], pxu = pu[id] ? pu[id] / gu : 0, pxv = pv[id] / gv, qu = cu - Math.floor(cu), qv = cv - Math.floor(cv), iv = Math.floor(cv);
+      const line = (c, px) => px > 4 * pen ? cover(nearest(c) * px, .38 * pen) * clamp(px / (7 * pen) - .5) : 0;
+      a = Math.max(line(cv, pxv), pu[id] ? line(cu, pxu) : 0) * .8;
+      let d = 1e9, reveal = 1e9;
+      const s = skin[id];
+      if (s && iv > 1 && b < tall - pv[id] * 1.2) {
+        if (s === 1) { d = Math.max((Math.abs(qu - .5) - .22) * pxu, (Math.abs(qv - .5) - .31) * pxv); reveal = Math.min((qu - .28) * pxu, (.81 - qv) * pxv); }
+        else if (s === 2 && iv & 1) { d = (Math.abs(qv - .5) - .24) * pxv; reveal = (.74 - qv) * pxv; if (d < 0) a = Math.max(a, cover(nearest(cu * 2) * pxu / 2, .4 * pen)); }
+        else if (s === 3 && iv % 5) { d = (Math.abs(qu - .5) - .15) * pxu; if (iv % 5 === 1) d = Math.max(d, (.2 - qv) * pxv); if (iv % 5 === 4) d = Math.max(d, (qv - .8) * pxv); reveal = (qu - .35) * pxu; }
+      }
+      if (door[id]) { // a portal on the ground line, in a plain surround
+        const h = level - box[o + 1] + door[id], w = door[id] * .26, e = Math.max((Math.abs(u) - w) / gu, (b - h) / gv), f = Math.max((Math.abs(u) - w * 1.7) / gu, (b - h - w * .7) / gv);
+        if (f < 1) { a = cover(Math.abs(f), .5 * pen); d = e; reveal = Math.min((u + w) / gu, (h - b) / gv); }
+      }
+      if (d < 1) {
+        const inside = clamp(.5 - d); mix[i] = byte(inside);
+        other[i] = (reveal < Math.min(2.4 * pen, pxv * .12) ? 2 : 3) | CONCRETE << 2; if (inside > .5 && s !== 2) a = 0;
+        a = Math.max(a, cover(Math.abs(d), .48 * pen) * 1.7);
+      } else if (!s && pxu > 24 * pen && pxv > 15 * pen) { // formwork tie holes
+        const du = Math.min(Math.abs(qu - .2), Math.abs(qu - .8)) * pxu, dv = Math.abs(qv - .5) * pxv; a = Math.max(a, clamp(1.15 * pen + .5 - Math.hypot(du, dv)) * 1.3);
+      }
+      return a;
+    }
+
+    for (let y = y0, i = 0; y < y1; y++) for (let x = 0; x < W; x++, i++) {
+      look(x + .5, y + .5); tri[i] = S.id; fill[i] = S.fill; if (S.id === NOTHING) continue;
+      inv[i] = 1 / S.t; turn[i] = S.turn;
+      const far = S.t / D; haze[i] = byte(.84 * (1 - Math.exp(-Math.max(0, far - 1.15) * .42)));
+      rule[i] = byte(draw(i, x + .5, y + .5) * .42);
+    }
+
+    // Edges of fills and shadows: look again at four points inside the pixel.
+    const spot = [[.125, .375], [.625, .125], [.875, .625], [.375, .875]], first = fill.slice();
+    for (let y = y0, i = 0; y < y1; y++) for (let x = 0; x < W; x++, i++) {
+      const c = first[i]; if (!(x && first[i - 1] !== c || x < W - 1 && first[i + 1] !== c || y > y0 && first[i - W] !== c || y < y1 - 1 && first[i + W] !== c)) continue;
+      const s = [0, 0, 0, 0]; for (let k = 0; k < 4; k++) { look(x + spot[k][0], y + spot[k][1]); s[k] = S.fill; }
+      let A = c, nA = -1, B = c, nB = 0;
+      for (const v of s) { let n = 0; for (const w of s) if (w === v) n++; if (n > nA) { A = v; nA = n; } }
+      for (const v of s) if (v !== A) { let n = 0; for (const w of s) if (w === v) n++; if (n > nB) { B = v; nB = n; } }
+      if (B !== A) { if (A >> 2 === SKY) { const v = A; A = B; B = v; const n = nA; nA = nB; nB = n; } fill[i] = A; other[i] = B; mix[i] = byte(nB / (nA + nB)); }
+      else if (A !== c) { fill[i] = A; mix[i] = 0; }
+    }
+
+    // Ink. 1/depth is linear across a flat face, so extending each face one pixel tells a
+    // real gap (contour) from two faces that simply meet (crease). It also gives the exact
+    // line where they meet; for a gap, the exact line is the nearer triangle's own edge.
+    const extend = (id, x, y) => {
       const dx = (x + .5 - W / 2) / F, dy = (HY - y - .5) / F;
       if (id === GROUND) return -dy / eye;
       if (id === NOTHING) return 0;
       const s = id < count ? g : l, k = id < count ? id : id - count, a = s.N[k * 3], b = s.N[k * 3 + 1], c = s.N[k * 3 + 2], q = k * 9;
       return (a * dx + b * dy + c) / (a * s.T[q] + b * (s.T[q + 1] - eye) + c * s.T[q + 2]);
     };
-    const heavy = scale >= 5 ? 3 : scale >= 2 ? 2 : 1, HEAVY = 4, THIN = 1, FINE = 3;
+    const strokes = [], flag = new Uint8Array(size), C = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    function edge(id, x1, y1, x2, y2) { // where, between two pixels, does this triangle end?
+      if (id < 0) return null;
+      const T = id < count ? g.T : l.T, k = (id < count ? id : id - count) * 9; let best = 2, bx = 0, by = 0;
+      C[0] = T[k]; C[1] = T[k + 1] - eye; C[2] = T[k + 2]; for (let a = 0; a < 3; a++) { C[3 + a] = C[a] + T[k + 3 + a]; C[6 + a] = C[a] + T[k + 6 + a]; }
+      for (let a = 0; a < 9; a += 3) { const b = (a + 3) % 9, nx = C[a + 1] * C[b + 2] - C[a + 2] * C[b + 1], ny = C[a + 2] * C[b] - C[a] * C[b + 2], nz = C[a] * C[b + 1] - C[a + 1] * C[b];
+        const e1 = nx * (x1 - W / 2) + ny * (HY - y1) + nz * F, e2 = nx * (x2 - W / 2) + ny * (HY - y2) + nz * F; if (e1 * e2 > 0 || e1 === e2) continue; const s = e1 / (e1 - e2); if (s < best) { best = s; bx = nx; by = -ny; } }
+      return best > 1 ? null : [best, bx, by];
+    }
+    const heavy = 1.45 * pen, thin = .6 * pen;
     for (let y = y0; y < y1; y++) for (let x = 0; x < W; x++) for (let dir = 0; dir < 2; dir++) {
       const x2 = x + (dir ? 0 : 1), y2 = y + dir; if (x2 >= W || y2 >= y1) continue;
-      const i = (y - y0) * W + x, j = i + (dir ? W : 1), a = tri[i], b = tri[j];
-      if (cell[i] !== cell[j] && cell[i] && cell[j] && !pen[i]) {
-        const same = a >= count && b >= count ? (cell[i] >> 12) === (cell[j] >> 12) : a < count && b < count && obj[a] === obj[b] && (smooth[a] || pu[a] === pu[b]);
-        if (same) pen[i] = FINE;
-      }
-      if (a === b) continue;
-      if (a < 0 && b < 0) { pen[j] = THIN; continue; } // horizon
-      const wi = inv[i], wj = inv[j], near = wi > wj ? i : j, far = near === i ? j : i, land = a >= count && b >= count;
-      const p = wi - extend(b, x, y), q = extend(a, x2, y2) - wj, w = Math.max(wi, wj);
-      if (p * q > 0 && Math.min(Math.abs(p), Math.abs(q)) > w * (land ? .02 : smooth[a] && a < count && b < count && obj[a] === obj[b] ? .03 : .004)) {
-        if (land && inv[far] > inv[near] * .9) continue; // ripples, not ridges
-        if (pen[near] !== HEAVY) pen[near] = THIN;
-        if (inv[far] < inv[near] * .93 && inv[near] > 1 / (D * 1.7)) for (let k = 0, s = far - near; k < heavy - 1; k++) {
-          const o = far + s * k, cx = o % W; if (o >= 0 && o < size && Math.abs(cx - x) <= heavy) pen[o] = HEAVY;
-        }
+      const i = (y - y0) * W + x, j = i + (dir ? W : 1), a = tri[i], b = tri[j]; if (a === b) continue;
+      const cx = x + .5, cy = y + .5, dx = x2 + .5, dy = y2 + .5, put = (s, gx, gy, half, strength, at) => { const l = Math.hypot(gx, gy) || 1; strokes.push(cx + (dx - cx) * s, cy + (dy - cy) * s, gx / l, gy / l, half, strength, at); flag[at] = 1; };
+      if (a < 0 && b < 0) { put(HY - cy, 0, 1, thin, .35, j); continue; } // horizon
+      const ba = a < count && a >= 0, bb = b < count && b >= 0, same = ba && bb && obj[a] === obj[b], ma = ba ? mats[obj[a]] : 0, mb = bb ? mats[obj[b]] : 0;
+      const wi = inv[i], wj = inv[j], near = wi > wj ? i : j, far = near === i ? j : i, land = a >= count && b >= count, fade = 1 - haze[near] / 255 * .85, soft = (near === i ? ma : mb) > 1;
+      const p1 = extend(b, x, y), p2 = extend(a, x2, y2), p = wi - p1, r = p2 - wj, w = Math.max(wi, wj);
+      if (p * r > 0 && Math.min(Math.abs(p), Math.abs(r)) > w * (land ? .02 : same && smooth[a] ? .03 : .004)) {
+        if (land && inv[far] > inv[near] * .9 || soft && same) continue; // ripples, not ridges
+        const e = near === i ? edge(a, cx, cy, dx, dy) : edge(b, dx, dy, cx, cy), s = e ? (near === i ? e[0] : 1 - e[0]) : .5;
+        const deep = clamp((1 - inv[far] / inv[near]) * 9 - .3) * clamp(2.2 - 1 / (inv[near] * D)), half = soft ? .34 * pen : thin + (heavy - thin) * deep;
+        put(s, e ? e[1] : dir ? 0 : 1, e ? e[2] : dir ? 1 : 0, half, soft ? fade * .6 : fade, near);
       } else {
-        if (land || a === GROUND || b === GROUND) continue;
-        if (a < count && b < count && obj[a] === obj[b]) {
-          if (smooth[a] && smooth[b]) continue;
-          if (Math.abs(g.N[a * 3] * g.N[b * 3] + g.N[a * 3 + 1] * g.N[b * 3 + 1] + g.N[a * 3 + 2] * g.N[b * 3 + 2]) > .9) continue;
+        if (land || a === GROUND || b === GROUND || ma > 1 || mb > 1) continue;
+        if (same) { if (smooth[a] && smooth[b]) continue; if (Math.abs(g.N[a * 3] * g.N[b * 3] + g.N[a * 3 + 1] * g.N[b * 3 + 1] + g.N[a * 3 + 2] * g.N[b * 3 + 2]) > .9) continue; }
+        const d0 = p1 - wi, d1 = wj - p2; // difference of the two planes at each end
+        const gx = extend(b, x + 1, y) - extend(a, x + 1, y) - d0, gy = extend(b, x, y + 1) - extend(a, x, y + 1) - d0;
+        if (d0 * d1 < 0 && Math.hypot(gx, gy) > w * 1e-6) put(d0 / (d0 - d1), gx, gy, thin, fade, near);
+        else { const e = edge(a, cx, cy, dx, dy) || (() => { const v = edge(b, dx, dy, cx, cy); return v && [1 - v[0], v[1], v[2]]; })(); put(e ? e[0] : .5, e ? e[1] : dir ? 0 : 1, e ? e[2] : dir ? 1 : 0, thin, fade, near); }
+      }
+    }
+    // Where lines crowd together, press more lightly.
+    const reach = Math.max(2, Math.round(3 * pen)), quota = (reach * 2 + 1) * 1.9;
+    for (let k = 0; k < strokes.length; k += 7) {
+      const sx = strokes[k], sy = strokes[k + 1], gx = strokes[k + 2], gy = strokes[k + 3], half = strokes[k + 4], at = strokes[k + 6], ax = at % W, ay = (at - ax) / W; let n = 0;
+      for (let b = Math.max(0, ay - reach); b <= Math.min(rows - 1, ay + reach); b++) for (let a = Math.max(0, ax - reach); a <= Math.min(W - 1, ax + reach); a++) n += flag[b * W + a];
+      const press = strokes[k + 5] * (n > quota ? Math.pow(quota / n, 1.6) : 1) * 255, R = half + 1.6;
+      for (let y = Math.max(y0, Math.floor(sy - R)); y <= Math.min(y1 - 1, Math.floor(sy + R)); y++) for (let x = Math.max(0, Math.floor(sx - R)); x <= Math.min(W - 1, Math.floor(sx + R)); x++) {
+        const dx = x + .5 - sx, dy = y + .5 - sy, along = Math.max(0, Math.abs(dy * gx - dx * gy) - .8), off = dx * gx + dy * gy, v = cover(Math.hypot(off, along), half) * press, o = (y - y0) * W + x;
+        if (v > ink[o]) ink[o] = v;
+      }
+    }
+
+    // Shade ruling, stipple and sky.
+    const gaps = [0, 7.6, 4.7, 3.3], sky = P.rules; let next = 0;
+    for (let y = y0, i = 0; y < y1; y++) {
+      while (next + 1 < sky.length && Math.abs(sky[next + 1] - y - .5) < Math.abs(sky[next] - y - .5)) next++;
+      const ruled = cover(Math.abs(sky[next] - y - .5), .34 * pen) * clamp(1.05 - y / HY * .8);
+      for (let x = 0; x < W; x++, i++) {
+        const mat = fill[i] >> 2, tone = fill[i] & 3; let v = 0;
+        if (mat === SKY) {
+          v = ruled * .5;
+          for (const [mx, my, r, bend] of P.moons) {
+            const dx = x + .5 - mx, dy = y + .5 - my, d = Math.hypot(dx, dy) - r; if (d > 3 * pen) continue;
+            const inside = clamp(.5 - d); if (inside > 0) { other[i] = 1; mix[i] = byte(inside); }
+            const s = Math.hypot(dx - lx * r * .55, dy + ly * r * .55 + bend * 0) - r * .96, shade = clamp(s * .6) * inside, hy = nearest((x + y) / 1.41421 / (5.4 * pen)) * 5.4 * pen;
+            v = v * (1 - inside) + shade * cover(hy, .36 * pen) * .55; ink[i] = Math.max(ink[i], cover(Math.abs(d), .55 * pen) * 150);
+          }
+        } else if (tone && mat !== FIGURE) {
+          const k = turn[i], gap = gaps[tone] * pen * (mat === SAND ? .9 : 1), at = k === 0 ? (x + y + 1) / 1.41421 : k === 1 ? (x - y) / 1.41421 : k === 2 ? y + .5 : x + .5;
+          v = cover(nearest(at / gap) * gap, .36 * pen) * (mat === PLANT ? .2 : .4) * (1 - mix[i] / 255);
+        } else if (!tone && mix[i] === 0) {
+          const s = (mat === SAND ? 11 : 13) * pen, a = Math.floor(x / s), b = Math.floor(y / s), h = hash(a, b);
+          if (h < (mat === SAND ? .55 : mat === ROCK ? .5 : .14)) { const px = (a + .15 + .7 * hash(b, a + 7)) * s, py = (b + .15 + .7 * hash(a + 3, b)) * s; v = clamp(.62 * pen + .5 - Math.hypot(x + .5 - px, y + .5 - py)) * .5; }
         }
-        if (w < 1 / (D * 3.2)) continue; // no inner lines on the far horizon
-        if (pen[near] !== HEAVY) pen[near] = THIN;
+        const b = byte(v); if (b > rule[i]) rule[i] = b;
       }
     }
 
-    // Where lines pack too tightly to read, lift the pen and lay down tone instead.
-    const packed = [];
-    for (let y = 2; y < rows - 2; y++) for (let x = 2; x < W - 2; x++) {
-      const i = y * W + x; if (pen[i] !== THIN && pen[i] !== FINE) continue;
-      let n = 0; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (pen[i + b * W + a]) n++;
-      if (n >= (pen[i] === FINE ? 12 : 15)) packed.push(i);
-    }
-    for (const i of packed) { pen[i] = 0; if (tri[i] >= 0) px[i] |= 2; }
-
-    // Ruling, stipple, and the final byte.
-    const every = (v, n) => ((v % n) + n) % n === 0;
-    for (let y = y0, i = 0; y < y1; y++) for (let x = 0; x < W; x++, i++) {
-      let c = px[i], v = pen[i]; const tone = c & 3, mat = c >> 2 & 3;
-      if (v === HEAVY) { px[i] = c & 15 | 1 << 6; continue; } // contours stay black at any distance
-      if (!v && mat) {
-        const r = rule[i], gap = tone === 1 ? 9 : tone === 2 ? 5 : 3, at = r === 0 ? x + y : r === 1 ? x - y : r === 2 ? y : x;
-        if (tone && r !== 9) { if (every(at, r === 2 && tone < 3 ? gap - 1 : gap)) v = 2; }
-        else if (!tone) { const s = mat === SAND ? 9 : 11, a = Math.floor(x / s), b = Math.floor(y / s), q = hash(a, b); if (q < (mat === SAND ? .42 : mat === ROCK ? .5 : .16) && x % s === Math.floor(q * 997) % s && y % s === Math.floor(q * 7919) % s) v = FINE; }
-      }
-      px[i] = c & 63 | v << 6;
-    }
-    return px.slice((top - y0) * W, (bottom - y0) * W);
+    const out = new Uint8Array((bottom - top) * W * LAYERS);
+    for (let i = (top - y0) * W, o = 0, e = (bottom - y0) * W; i < e; i++) { out[o++] = fill[i]; out[o++] = other[i]; out[o++] = mix[i]; out[o++] = haze[i]; out[o++] = rule[i]; out[o++] = ink[i]; }
+    return out;
   }
 
   function render(seed, scale = 3) {
@@ -730,23 +911,18 @@ const Brutalism = (() => {
   }
 
   // ---------------------------------------------------------------- colour
-  // Placeholder palette until the colour step. tones run lit -> darkest.
-  const DRAFT = { ink: '#1d1b19', sky: '#e4e6e1', haze: '#dcdbd2', sand: ['#efe6d0', '#e6dabf', '#cdbfa3', '#9c8f7a'],
-    concrete: ['#f6f3ec', '#dedad1', '#b3aea6', '#6c6865'], rock: ['#e3cdb2', '#d3b797', '#ad9078', '#7d6757'] };
-  function lookup(pal) {
-    const rgb = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)), mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
-    const lut = new Uint8Array(256 * 3), haze = rgb(pal.haze), ink = rgb(pal.ink);
-    for (let c = 0; c < 256; c++) {
-      const tone = c & 3, mat = c >> 2 & 3, far = Math.min(2, c >> 4 & 3), pen = c >> 6;
-      let v = mat === SKY ? rgb(pal.sky) : rgb([0, pal.sand, pal.concrete, pal.rock][mat][tone]);
-      if (pen) v = mix(v, ink, [0, 1, .42, .36][pen]);
-      lut.set(mix(v, haze, mat === SKY && !pen ? 0 : mat === SAND ? [0, .2, .4][far] : [0, .42, .7][far]), c * 3);
-    }
-    return lut;
-  }
+  // Placeholder palette until the colour step. Tones run lit -> darkest.
+  const DRAFT = { ink: '#1d1b19', haze: '#dcdbd2', sky: ['#e0e4e1', '#eeefea'], sand: ['#efe6d0', '#e6dabf', '#d0c2a5', '#9c8f7a'], concrete: ['#f7f4ee', '#e2dfd7', '#bdb8b0', '#5d5957'],
+    rock: ['#e3cdb2', '#d6bb9b', '#b3967d', '#836c5b'], plant: ['#b9b48f', '#a5a17c', '#75745a', '#4c4b3c'], figure: ['#3a322e', '#3a322e', '#3a322e', '#3a322e'] };
   function paint(img, rgba, pal = DRAFT) {
-    const lut = lookup(pal);
-    for (let i = 0; i < img.px.length; i++) { const c = img.px[i] * 3; rgba[i * 4] = lut[c]; rgba[i * 4 + 1] = lut[c + 1]; rgba[i * 4 + 2] = lut[c + 2]; rgba[i * 4 + 3] = 255; }
+    const rgb = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)), lut = new Float32Array(32 * 3), [ir, ig, ib] = rgb(pal.ink), [hr, hg, hb] = rgb(pal.haze), p = img.px;
+    [pal.sky, pal.sand, pal.concrete, pal.rock, pal.plant, pal.figure].forEach((c, m) => { for (let t = 0; t < 4; t++) lut.set(rgb(c[Math.min(t, c.length - 1)]), (m * 4 + t) * 3); });
+    for (let i = 0, o = 0; i < p.length; i += LAYERS, o += 4) {
+      const a = p[i] * 3, b = p[i + 1] * 3, m = p[i + 2] / 255, h = p[i + 3] / 255, l = p[i + 4] / 255 * (1 - h * .75), k = 1 - (1 - l) * (1 - p[i + 5] / 255);
+      let r = lut[a] + (lut[b] - lut[a]) * m, g = lut[a + 1] + (lut[b + 1] - lut[a + 1]) * m, c = lut[a + 2] + (lut[b + 2] - lut[a + 2]) * m;
+      r += (hr - r) * h; g += (hg - g) * h; c += (hb - c) * h;
+      rgba[o] = r + (ir - r) * k + .5; rgba[o + 1] = g + (ig - g) * k + .5; rgba[o + 2] = c + (ib - c) * k + .5; rgba[o + 3] = 255;
+    }
     return rgba;
   }
 
@@ -754,13 +930,13 @@ const Brutalism = (() => {
   const Z = 'arch bastion bunker citadel court dam dome gate hall keep plinth pylon ramp silo slab spire stair tower vault wall'.split(' ');
   const randomSeed = () => { const p = l => l[Math.floor(Math.random() * l.length)]; return `${p(A)}-${p(Z)}-${100 + Math.floor(Math.random() * 900)}`; };
 
-  return { W, H, prepare, band, render, paint, randomSeed };
+  return { W, H, LAYERS, prepare, band, render, paint, randomSeed };
 })();
 </script>
 
 <script>
 (() => {
-  const $ = id => document.getElementById(id), OUT = 3840;
+  const $ = id => document.getElementById(id);
   const view = $('view'), ctx = view.getContext('2d'), stage = $('stage');
   let job = { id: 0 };
 
@@ -781,7 +957,7 @@ const Brutalism = (() => {
 
   function done({ id, top, px }) {
     if (id !== job.id) return; // left over from the previous seed
-    const h = px.length / view.width, data = ctx.createImageData(view.width, h);
+    const h = px.length / Brutalism.LAYERS / view.width, data = ctx.createImageData(view.width, h);
     Brutalism.paint({ px }, data.data); ctx.putImageData(data, 0, top);
     const pc = Math.round(++job.finished / job.total * 100); $('status').textContent = pc < 100 ? pc + '%' : '';
     $('save').disabled = pc < 100;
@@ -799,12 +975,10 @@ const Brutalism = (() => {
     else setTimeout(() => { const P = Brutalism.prepare(seed, scale); (function next() { const b = queue.shift(); if (!b || job.id !== id) return; done({ id, top: b.top, px: Brutalism.band(P, b.top, b.bottom) }); setTimeout(next); })(); });
   }
 
-  // Whole view: whole multiples of a pixel when it fits, smoothly reduced when it does not.
-  // Close view: every drawn pixel is at least one page pixel.
+  // Whole view, or close view with one drawn pixel to one screen pixel (twice that on ordinary screens).
   function fit() {
     const dpr = devicePixelRatio || 1, close = stage.classList.contains('close'), W = view.width, H = view.height;
-    const k = Math.min((stage.clientWidth - 4) * dpr / W, (stage.clientHeight - 4) * dpr / H), n = close ? Math.max(1, OUT / W) * dpr : k >= 1 ? Math.floor(k) : k;
-    view.style.imageRendering = n >= 1 ? 'pixelated' : 'auto'; view.style.boxSizing = 'content-box';
+    const n = close ? (dpr > 1 ? 1 : 1.5) : Math.min((stage.clientWidth - 4) * dpr / W, (stage.clientHeight - 4) * dpr / H); view.style.boxSizing = 'content-box';
     view.style.width = W * n / dpr + 'px'; view.style.height = H * n / dpr + 'px';
   }
   view.addEventListener('click', e => {
@@ -813,11 +987,8 @@ const Brutalism = (() => {
   });
 
   function save() {
-    const big = document.createElement('canvas'), k = OUT / view.width; big.width = OUT; big.height = view.height * k;
-    const c = big.getContext('2d'); c.imageSmoothingEnabled = false; c.drawImage(view, 0, 0, big.width, big.height);
-    const size = $('size').selectedOptions[0].text.split(' ')[0].toLowerCase();
-    const name = `brutalism-${job.seed.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'seed'}-${size}.png`;
-    big.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png');
+    const name = `brutalism-${job.seed.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'seed'}-${view.width}x${view.height}.png`;
+    view.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png');
   }
   const fromHash = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
 

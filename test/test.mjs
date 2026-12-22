@@ -16,8 +16,8 @@ const count = Number(process.argv[2] || 40), kinds = new Set(); let slowest = 0;
 for (let i = 0; i < count; i++) {
   const t = performance.now(), p = B.render('test-' + i, 1); slowest = Math.max(slowest, performance.now() - t); kinds.add(p.kind); lands[p.land] = (lands[p.land] || 0) + 1;
   let sky = 0, built = 0, ink = 0;
-  for (const c of p.px) { if (c >> 6 === 1) ink++; else if (!(c >> 2 & 3)) sky++; else if ((c >> 2 & 3) === 2) built++; }
-  const n = p.px.length, say = `test-${i} (${p.kind}): sky ${(sky / n).toFixed(2)} built ${(built / n).toFixed(2)} ink ${(ink / n).toFixed(2)}`;
+  for (let k = 0; k < p.px.length; k += B.LAYERS) { const m = p.px[k] >> 2; if (m === 0) sky++; else if (m === 2) built++; ink += p.px[k + 5] / 255; }
+  const n = p.px.length / B.LAYERS, say = `test-${i} (${p.kind}): sky ${(sky / n).toFixed(2)} built ${(built / n).toFixed(2)} ink ${(ink / n).toFixed(2)}`;
   assert(sky / n > .02 && built / n > .04 && ink / n > .005 && ink / n < .25, say);
 }
 console.log(`ok: ${count} seeds, ${kinds.size} kinds of building, slowest ${Math.round(slowest)} ms`, lands);
