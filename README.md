@@ -7,14 +7,17 @@ Open `index.html`. There is nothing to install.
 - **Seed**: any text. The same seed always gives the same picture, until the generator itself changes.
 - **Size**: Preview, Full (3840 x 2400) or Poster (7680 x 4800). Same scene, drawn natively at each size.
 - **Sky**: the seed decides, or ask for a sun, moons or nothing. The sun is on the side the light comes from.
+- **Building**: the seed decides, or pick one of the twelve main buildings.
+- **Title block**: a drafting strip under the picture, invented from the seed.
+- **Back**, or the left arrow, returns to earlier seeds. Right arrow draws a new one.
 - **Color**: eight presets, then hue, warmth, contrast and haze. These repaint instantly; nothing is redrawn.
 - **Download PNG**: saves the picture at the size it was drawn.
 - Click the picture to look closer; click again to step back.
-- The whole recipe (seed, sky, color, sliders) is in the address after `#`, so a picture can be bookmarked.
+- The whole recipe (seed, building, sky, color, sliders) is in the address after `#`, so a picture can be bookmarked.
 
 ## Files
 - `index.html`: everything. The `engine` script block makes the picture; the block after it runs the page.
-- `tools/sheet.mjs`: contact sheet. `node tools/sheet.mjs sheet.png --scale=1.5` and add your own seeds at the end. Also takes `--color=Dusk` (or `each`) and `--sky=sun`.
+- `tools/sheet.mjs`: contact sheet. `node tools/sheet.mjs sheet.png --scale=1.5` and add your own seeds at the end. Also takes `--color=Dusk` (or `each`) `--sky=sun` and `--building=mall` (or `each`).
 - `test/test.mjs`: `node test/test.mjs`
 
 ## Build order
@@ -24,4 +27,5 @@ Open `index.html`. There is nothing to install.
 4. [x] Architectural detail: openings, portals, roof plant, stairs, roads, figures
 5. [x] Desert and sky: landforms, plants, ruled sky, moons
 6. [x] Color: presets, then sliders
-7. [ ] UI polish
+7. [x] UI polish
+8. [x] Bridges, buttresses, wires, oddities, and a subdivision with ample parking
