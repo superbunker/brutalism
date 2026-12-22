@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>brutalism</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: #d9d5cb; color: #1d1b19; font: 14px/1.3 ui-monospace, Menlo, Consolas, monospace;
+         display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
+  #stage { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+  canvas { image-rendering: pixelated; border: 2px solid #1d1b19; background: #fff; display: block; }
+  form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+  input, button { font: inherit; color: inherit; height: 36px; padding: 0 12px; border: 2px solid #1d1b19; border-radius: 0; }
+  input { background: #fff; width: 230px; }
+  button { background: #efece4; cursor: pointer; }
+  button:hover { background: #fff; }
+  button:active { background: #1d1b19; color: #fff; }
+  :focus-visible { outline: 2px solid #b4502a; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="view" width="640" height="400" role="img" aria-label="Generated desert architecture"></canvas></div>
+<form id="controls">
+  <label for="seed">Seed</label>
+  <input id="seed" autocomplete="off" spellcheck="false" maxlength="80">
+  <button type="submit">Draw</button>
+  <button type="button" id="random">New random seed</button>
+  <button type="button" id="save">Download PNG</button>
+</form>
+
+<!-- ENGINE: no DOM in here. tools/sheet.mjs and test/test.mjs run this same block in Node. -->
+<script id="engine">
+const Brutalism = (() => {
+  'use strict';
+  const W = 640, H = 400;
+
+  // ---------------------------------------------------------------- random
+  // Every subsystem gets its own named stream, so adding (say) windows later
+  // does not reshuffle the massing of a seed.
+  function stream(seed, name) {
+    let h = 1779033703;
+    const s = String(seed) + '\u0000' + name;
+    for (let i = 0; i < s.length; i++) { h = Math.imul(h ^ s.charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; }
+    const next = () => { h = Math.imul(h ^ h >>> 16, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); return (h ^= h >>> 16) >>> 0; };
+    let a = next(), b = next(), c = next(), d = next();
+    const f = () => {
+      const t = (a + b | 0) + d | 0; d = d + 1 | 0;
+      a = b ^ b >>> 9; b = c + (c << 3) | 0; c = (c << 21 | c >>> 11) + t | 0;
+      return (t >>> 0) / 4294967296;
+    };
+    for (let i = 0; i < 12; i++) f();
+    return {
+      f, r: (lo, hi) => lo + (hi - lo) * f(),
+      i: (lo, hi) => lo + Math.floor(f() * (hi - lo + 1)),
+      yes: p => f() < p, sign: () => f() < .5 ? -1 : 1,
+      pick: list => list[Math.floor(f() * list.length)],
+    };
+  }
+
+  // ---------------------------------------------------------------- mesh
+  // Units are metres. Local axes: x right, y up, -z is the front.
+  class Mesh {
+    constructor() { this.v = []; this.obj = []; this.smooth = []; this.id = 0; this.held = false; this.at(0, 0, 0, 0); }
+    at(x, y, z, yaw, k = 1) { this.k = k; this.ox = x; this.oy = y; this.oz = z; this.c = Math.cos(yaw); this.s = Math.sin(yaw); return this; }
+    begin() { if (!this.held) this.id++; }
+    group(fn) { this.begin(); const was = this.held; this.held = true; fn(); this.held = was; }
+    tri(p, q, r, smooth) {
+      for (const [x, y, z] of [p, q, r])
+        this.v.push(this.ox + (x * this.c + z * this.s) * this.k, this.oy + y * this.k, this.oz + (z * this.c - x * this.s) * this.k);
+      this.obj.push(this.id); this.smooth.push(smooth ? 1 : 0);
+    }
+    quad(a, b, c, d, smooth) { this.tri(a, b, c, smooth); this.tri(a, c, d, smooth); }
+    // Box, centred on x/z, with an optional scaled (tw, td) and shifted (sx, sz) top.
+    box(x, y, z, w, h, d, { tw = 1, td = 1, sx = 0, sz = 0 } = {}) {
+      this.begin();
+      const ring = (cx, cy, cz, a, b) => [[cx - a, cy, cz - b], [cx + a, cy, cz - b], [cx + a, cy, cz + b], [cx - a, cy, cz + b]];
+      const lo = ring(x, y, z, w / 2, d / 2), hi = ring(x + sx, y + h, z + sz, w * tw / 2, d * td / 2);
+      for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; this.quad(lo[i], lo[j], hi[j], hi[i]); }
+      this.quad(...lo); this.quad(...hi);
+    }
+    // Surface of revolution. profile = [[radius, height], ...] from bottom to top.
+    lathe(x, y, z, profile, n = 36) {
+      this.begin();
+      const pt = (p, i) => { const a = i / n * Math.PI * 2; return [x + Math.cos(a) * p[0], y + p[1], z + Math.sin(a) * p[0]]; };
+      for (let k = 0; k + 1 < profile.length; k++) for (let i = 0; i < n; i++)
+        this.quad(pt(profile[k], i), pt(profile[k], i + 1), pt(profile[k + 1], i + 1), pt(profile[k + 1], i), true);
+      const last = profile[profile.length - 1];
+      for (const p of [profile[0], last]) if (p[0] > .01) for (let i = 0; i < n; i++)
+        this.tri([x, y + p[1], z], pt(p, i), pt(p, i + 1), true);
+    }
+    // A wall with real openings: n bays, square or round-headed.
+    arcade(x, y, z, w, h, d, n, { pier = .35, head = .2, round = false } = {}) {
+      this.group(() => {
+        const bay = w / (n + pier), pw = bay * pier, gap = bay - pw, x0 = x - w / 2, open = h * (1 - head);
+        for (let i = 0; i <= n; i++) this.box(x0 + i * bay + pw / 2, y, z, pw, h, d);
+        for (let i = 0; i < n; i++) {
+          const gx = x0 + i * bay + pw;
+          if (!round) { this.box(gx + gap / 2, y + open, z, gap, h - open, d); continue; }
+          const R = gap / 2, spring = Math.max(0, open - R), m = 14;
+          for (let k = 0; k < m; k++) {
+            const a0 = Math.PI * (1 - k / m), a1 = Math.PI * (1 - (k + 1) / m);
+            const xa = gx + R + Math.cos(a0) * R, xb = gx + R + Math.cos(a1) * R;
+            const ya = y + spring + Math.sin(a0) * R, yb = y + spring + Math.sin(a1) * R, top = y + h, f = z - d / 2, g = z + d / 2;
+            this.quad([xa, ya, f], [xb, yb, f], [xb, top, f], [xa, top, f]);
+            this.quad([xa, ya, g], [xb, yb, g], [xb, top, g], [xa, top, g]);
+            this.quad([xa, ya, f], [xb, yb, f], [xb, yb, g], [xa, ya, g]);
+            this.quad([xa, top, f], [xb, top, f], [xb, top, g], [xa, top, g]);
+          }
+        }
+      });
+    }
+    stairs(x, y, zFront, zBack, w, h, n) {
+      this.group(() => { const run = (zBack - zFront) / n;
+        for (let i = 0; i < n; i++) this.box(x, y, (zFront + i * run + zBack) / 2, w, h * (i + 1) / n, zBack - zFront - i * run); });
+    }
+  }
+
+  // ---------------------------------------------------------------- parts
+  const BASE = -6; // sink everything slightly, so nothing hovers
+
+  // A block with structure on its faces: ribs, belts or trays that follow the batter.
+  function mass(m, r, x, y, z, w, h, d, tw = 1, td = 1, busy = .85) {
+    m.box(x, y, z, w, h, d, { tw, td });
+    if (!r.yes(busy) || m.k < .3) return; // too small to carry lines
+    const kind = r.i(0, 3), deep = Math.min(w, d, h) * r.r(.05, .12), pitch = Math.max(Math.min(w, d) * r.r(.09, .2), 5);
+    const rib = (hh, y0) => {
+      const f0 = 1 + (tw - 1) * y0 / h, g0 = 1 + (td - 1) * y0 / h, a = (tw - 1) * hh / h, b = (td - 1) * hh / h;
+      const n = Math.max(3, Math.round(w / pitch)), q = Math.max(3, Math.round(d / pitch)), t = pitch * .36;
+      for (let i = 0; i < n; i++) { const u = ((i + .5) / n - .5) * w * .94; m.box(x + u * f0, y + y0, z - d / 2 * g0, t, hh, deep * 2, { sx: u * a, sz: -d / 2 * b }); }
+      for (const s of [-1, 1]) for (let i = 0; i < q; i++) { const u = ((i + .5) / q - .5) * d * .94; m.box(x + s * w / 2 * f0, y + y0, z + u * g0, deep * 2, hh, t, { sx: s * w / 2 * a, sz: u * b }); }
+    };
+    const belt = (u, hh, out) => m.box(x, y + h * u, z, w * (1 + (tw - 1) * u) + out * 2, hh, d * (1 + (td - 1) * u) + out * 2);
+    if (kind === 0) rib(h * r.r(.86, 1.03), 0);
+    else if (kind === 1) { const a = r.r(.3, .55), b = r.r(.3, .42); rib(h * b, h * a); belt(a, h * .035, deep * 1.3); belt(a + b, h * .05, deep * 1.3); }
+    else if (kind === 2) for (let i = 1, n = Math.max(3, Math.min(11, Math.round(h / r.r(11, 24)))); i < n; i++) belt(i / n, h / n * .42, deep * .8);
+    else { belt(r.r(.7, .86), h * .1, deep * 1.6); belt(r.r(.2, .45), h * .05, deep); }
+  }
+
+  function crown(m, r, x, y, z, w, d, h) {
+    switch (r.i(0, 4)) {
+      case 0: m.box(x, y, z, w * 1.18, h * .10, d * 1.18); break;
+      case 1: for (const s of [-1, 1]) m.box(x + s * w * .32, y, z, w * .16, h * r.r(.15, .3), d * .8); break;
+      case 2: m.box(x, y, z, w * .5, h * .09, d * .5); m.box(x, y + h * .09, z, w * .85, h * .11, d * .85, { tw: .92, td: .92 }); break;
+      case 3: { const R = Math.min(w, d) * .36; m.lathe(x, y, z, [[R, 0], [R, h * .06], [R * .9, h * .06 + R * .35], [R * .62, h * .06 + R * .68], [R * .3, h * .06 + R * .88], [0, h * .06 + R * .94]]); break; }
+      default: m.box(x + w * r.r(-.25, .25), y, z, w * .22, h * r.r(.25, .5), d * .3);
+    }
+  }
+
+  // Blocks growing out of blocks: the general-purpose "city as one building".
+  function accrete(m, r, x, y, z, w, h, d, depth) {
+    const t = r.r(.72, .98);
+    mass(m, r, x, y, z, w, h, d, t, t, depth > 0 ? .8 : .3);
+    if (depth <= 0) return;
+    for (let i = r.i(2, 4); i > 0; i--) {
+      const cw = w * r.r(.24, .55), cd = d * r.r(.3, .6), ch = h * r.r(.25, .82), side = r.i(0, 5);
+      const front = side < 3, s = r.sign();
+      accrete(m, r, front ? x + r.r(-.42, .42) * w : x + s * w * .5, y, front ? z - d * r.r(.42, .55) : z + r.r(-.4, .3) * d, cw, ch, cd, depth - 1);
+    }
+    if (r.yes(.6)) { const k = r.r(.35, .7); accrete(m, r, x + r.r(-.12, .12) * w, y + h, z, w * t * k, h * r.r(.15, .45), d * t * k, depth - 2); }
+  }
+
+  // ---------------------------------------------------------------- heroes
+  // Each builds one megastructure around the local origin.
+  const heroes = {
+    ziggurat(m, r) {
+      const n = r.i(3, 6), H = r.r(150, 230), W0 = r.r(260, 380), D0 = W0 * r.r(.6, .9), over = r.yes(.35);
+      let w = W0, d = D0, y = BASE, first = 0;
+      for (let i = 0; i < n; i++) {
+        const h = H / n * r.r(.75, 1.3), t = over ? r.r(1, 1.07) : r.r(.86, .97);
+        mass(m, r, 0, y, 0, w, h, d, t, t, .9);
+        y += h; if (!i) first = y;
+        const k = r.r(.66, .84); w *= k; d *= k;
+      }
+      crown(m, r, 0, y, 0, w * 1.1, d * 1.1, H * .8);
+      const sw = W0 * r.r(.1, .2);
+      m.stairs(0, BASE, -D0 / 2 - first * 1.5, -D0 * .4, sw, first - BASE, 9);
+      for (const s of [-1, 1]) m.box(s * sw * .72, BASE, -D0 / 2 - first * .5, sw * .28, first * 1.25, first * 1.7, { td: .7, sz: first * .2 });
+      if (r.yes(.6)) for (const s of [-1, 1]) m.box(s * W0 * .52, BASE, -D0 * .4, W0 * .12, H * r.r(.55, .95), W0 * .12, { tw: .72, td: .72 });
+    },
+
+    slabs(m, r) {
+      const n = r.i(4, 7), H = r.r(210, 300), span = n * r.r(42, 56);
+      m.box(0, BASE, 0, span * 1.2, r.r(26, 48), 130, { tw: .96, td: .9 });
+      const at = [];
+      for (let i = 0; i < n; i++) {
+        const x = (i + .5) / n * span - span / 2, h = H * r.r(.42, 1), w = span / n * r.r(.42, .8), d = r.r(45, 100), z = r.r(-26, 26);
+        mass(m, r, x, BASE, z, w, h, d, 1, r.pick([1, 1, .7, .5]));
+        if (r.yes(.45)) m.box(x, h * r.r(.7, .85), z - d * .1, w * r.r(1.25, 1.6), h * r.r(.1, .2), d * 1.15);
+        else if (r.yes(.5)) crown(m, r, x, BASE + h, z, w * .8, d * .45, h * .4);
+        at.push([x, h, z]);
+      }
+      for (let i = 0; i + 1 < n; i++) for (let k = r.i(0, 2); k > 0; k--) {
+        const a = at[i], b = at[i + 1], y = Math.min(a[1], b[1]) * r.r(.35, .82);
+        m.box((a[0] + b[0]) / 2, y, (a[2] + b[2]) / 2, b[0] - a[0], r.r(9, 20), r.r(16, 34));
+      }
+    },
+
+    inverted(m, r) {
+      const H = r.r(180, 250), w = r.r(110, 160), d = w * r.r(.6, .95), leg = H * r.r(.25, .42), n = r.i(2, 3);
+      m.box(0, BASE, 0, w * 1.9, 16, d * 2, { tw: .95, td: .95 });
+      mass(m, r, 0, 0, 0, w * .5, leg + 10, d * .5);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1])
+        m.box(sx * w * .62, BASE, sz * d * .62, w * .17, leg + 14, d * .17, { sx: -sx * w * .24, sz: -sz * d * .24 });
+      let y = leg, ww = w, dd = d;
+      for (let i = 0; i < n; i++) {
+        const h = (H - leg) / n * r.r(.8, 1.1), k = r.r(1.18, 1.5);
+        mass(m, r, 0, y, 0, ww, h, dd, k, k, .75);
+        y += h; ww *= k; dd *= k;
+        m.box(0, y, 0, ww * 1.03, 8, dd * 1.03); y += 8;
+        if (i < n - 1) { ww *= r.r(.74, .9); dd *= r.r(.74, .9); }
+      }
+      crown(m, r, 0, y, 0, ww * .6, dd * .6, H * .5);
+      const s = r.sign();
+      mass(m, r, s * w * 1.7, BASE, d * .2, w * .34, H * r.r(.8, 1.25), w * .3, 1, .8);
+      m.box(s * w * 1.1, H * r.r(.55, .66), d * .2, w * 1.2, 12, 20);
+    },
+
+    wall(m, r) {
+      const H = r.r(110, 170), L = r.r(620, 860), D = r.r(60, 100), t = r.r(.45, .85), n = r.i(9, 18);
+      const gate = r.r(-.22, .22) * L, gw = r.r(50, 90);
+      for (const [a, b] of [[-L / 2, gate - gw / 2], [gate + gw / 2, L / 2]])
+        m.box((a + b) / 2, BASE, 0, b - a, H, D, { td: t });
+      m.arcade(gate, BASE, 0, gw * 1.9, H * r.r(1.15, 1.5), D * 1.35, 1, { pier: .5, head: r.r(.2, .4), round: r.yes(.55) });
+      const step = L / n;
+      for (let i = 0; i < n; i++) {
+        const x = -L / 2 + step * (i + .5);
+        if (Math.abs(x - gate) < gw * 1.15) continue;
+        m.box(x, BASE, -D * .42, step * .26, H * 1.04, D * .7, { td: .5, sz: D * .15 });
+      }
+      for (let i = r.i(2, 4); i > 0; i--) {
+        const x = r.r(-.46, .46) * L; if (Math.abs(x - gate) < gw * 1.5) continue;
+        const h = H * r.r(1.25, 2.1), w = r.r(46, 86);
+        mass(m, r, x, BASE, D * .1, w, h, D * 1.3, r.r(.7, 1), .8); crown(m, r, x, BASE + h, D * .1, w * .8, D * .8, h * .5);
+      }
+      if (r.yes(.7)) m.box(0, H * .93, D * .05, L, H * .13, D * t * 1.35);
+    },
+
+    gate(m, r) {
+      const H = r.r(200, 280), gap = r.r(70, 130), w = r.r(60, 105), d = r.r(70, 110), t = r.r(.68, 1);
+      for (const s of [-1, 1]) {
+        m.box(s * (gap / 2 + w / 2), BASE, 0, w, H, d, { tw: t, td: t, sx: -s * w * (1 - t) / 2 });
+        mass(m, r, s * (gap / 2 + w * 1.25), BASE, d * .1, w * .8, H * r.r(.35, .6), d * 1.25, .85, .85);
+      }
+      let y = H * r.r(.62, .78), top = 0;
+      for (let i = r.i(1, 3); i > 0; i--) { const h = H * r.r(.07, .15); mass(m, r, 0, y, 0, gap + w * 2 * r.r(.9, 1.3), h, d * r.r(.8, 1.3), 1, 1, .6); top = y + h; y += h * r.r(1.35, 1.9); }
+      crown(m, r, 0, top - 2, 0, gap + w, d * .5, H + BASE - top + H * .3);
+      if (r.yes(.45)) { const R = gap * .27, cy = H * .36, p = []; for (let i = 0; i <= 14; i++) { const a = -Math.PI / 2 + Math.PI * i / 14; p.push([Math.cos(a) * R, Math.sin(a) * R]); } m.lathe(0, cy, 0, p); m.box(0, BASE, 0, R * .5, cy - R * .9 - BASE, R * .5); }
+      m.stairs(0, BASE, -d * 1.6, -d * .3, gap * 1.1, 22, 6);
+    },
+
+    drums(m, r) {
+      const H = r.r(130, 210), R = r.r(80, 130), stem = R * r.r(.28, .42), y = H * .5;
+      m.lathe(0, BASE, 0, [[stem * 1.6, 0], [stem, y * .35], [stem, y], [R * .7, y + H * .12], [R, y + H * .22], [R, y + H * .32], [R * .82, y + H * .36], [R * .8, y + H * .44]]);
+      m.lathe(0, BASE + y + H * .42, 0, [[R * .5, 0], [R * .5, H * .05], [R * .43, H * .13], [R * .26, H * .2], [0, H * .23]]);
+      for (let i = 0, n = r.i(5, 8); i < n; i++) { // raking legs
+        const a = i / n * Math.PI * 2 + .3, x = Math.cos(a), z = Math.sin(a);
+        m.box(x * R * .95, BASE, z * R * .95, 13, y + H * .14, 13, { sx: -x * R * .32, sz: -z * R * .32 });
+      }
+      const s = r.sign(), hy = H * r.r(.75, 1.25), hr = R * .5;
+      m.lathe(s * R * 2, BASE, R * .5, [[hr, 0], [hr * .74, hy * .45], [hr * .64, hy * .72], [hr * .74, hy]]);
+      for (let i = r.i(2, 4); i > 0; i--) {
+        const q = R * r.r(.28, .6), x = -s * R * r.r(.9, 2.3), z = r.r(-1, .6) * R;
+        m.lathe(x, BASE, z, [[q, 0], [q, q * .35], [q * .92, q * .7], [q * .7, q * 1.03], [q * .38, q * 1.25], [0, q * 1.33]]);
+      }
+      mass(m, r, -s * R * .4, BASE, R * .7, R * 3.2, H * .22, R * .7, 1, .85);
+      m.box(s * R * 1.1, y * .6, R * .3, R * 1.5, 11, 16);
+    },
+
+    frame(m, r) { // towers with cells plugged into them
+      const n = r.i(3, 5), H = r.r(180, 270), gap = r.r(62, 84), core = r.r(18, 26);
+      for (let i = 0; i < n; i++) {
+        const x = (i - (n - 1) / 2) * gap, h = H * r.r(.6, 1), z = r.r(-20, 30);
+        m.box(x, BASE, z, core, h, core * 1.3);
+        for (let y = r.r(14, 40); y < h - 20;) {
+          const ch = r.r(13, 30);
+          if (r.yes(.82)) {
+            const w = r.r(30, 78), d = r.r(38, 84);
+            m.box(x + r.r(-.3, .3) * w, y, z + r.r(-.35, .2) * d, w, ch, d, r.yes(.25) ? { tw: 1.18, td: 1.18 } : {});
+          }
+          y += ch + r.r(2, 11);
+        }
+        crown(m, r, x, BASE + h, z, core * 1.8, core * 1.8, h * .3);
+      }
+      for (let i = r.i(1, 3); i > 0; i--) m.box(0, H * r.r(.18, .55), r.r(-10, 20), gap * n * 1.02, r.r(8, 16), 24);
+      m.arcade(0, BASE, 0, gap * n * 1.25, 34, 110, n * 2, { pier: .4, head: .35 });
+    },
+
+    massif(m, r) {
+      const H = r.r(120, 185), w = r.r(170, 240);
+      accrete(m, r, 0, BASE, 0, w, H, w * r.r(.5, .75), 3);
+      if (r.yes(.7)) { const h = H * r.r(1.3, 1.9), s = r.sign(); m.box(s * w * r.r(.1, .4), BASE, w * .2, w * .16, h, w * .2, { tw: .8, td: .8 }); crown(m, r, s * w * .2, H * .99, w * .1, w * .2, w * .2, H * .4); }
+      m.arcade(r.r(-.2, .2) * w, BASE, -w * .62, w * r.r(.6, 1), H * r.r(.2, .36), w * .2, r.i(3, 7), { round: r.yes(.6), head: .3 });
+    },
+  };
+
+  // Smaller neighbours.
+  const minor = {
+    pylon(m, r, k) { m.box(0, BASE, 0, 26 * k, 120 * k, 22 * k, { tw: r.r(.5, 1), td: r.r(.5, 1) }); },
+    dome(m, r, k) { const q = 40 * k; m.lathe(0, BASE, 0, [[q, 0], [q, q * .3], [q * .92, q * .66], [q * .7, q], [q * .38, q * 1.2], [0, q * 1.28]]); m.box(0, BASE, -q * .95, q * .6, q * .62, q * .5); },
+    heap(m, r, k) { accrete(m, r, 0, BASE, 0, 90 * k, 60 * k, 60 * k, 2); },
+    tower(m, r, k) { const h = r.r(90, 170) * k, w = 40 * k; m.box(0, BASE, 0, w, h, w, { tw: .85, td: .85 }); m.box(0, BASE + h, 0, w * 1.35, 24 * k, w * 1.35, { tw: 1.1, td: 1.1 }); crown(m, r, 0, BASE + h + 24 * k, 0, w, w, 60 * k); },
+    vault(m, r, k) { m.arcade(0, BASE, 0, 170 * k, 46 * k, 80 * k, r.i(3, 6), { round: true, head: .25 }); },
+  };
+
+  // ---------------------------------------------------------------- scene
+  function compose(seed) {
+    const plan = stream(seed, 'plan'), m = new Mesh();
+    const kind = plan.pick(Object.keys(heroes));
+    const frontal = plan.yes(kind === 'ziggurat' || kind === 'gate' ? .45 : .12);
+    const yaw = frontal ? 0 : plan.sign() * plan.r(.28, .72);
+    m.at(0, 0, 0, yaw);
+    heroes[kind](m, stream(seed, 'hero'));
+    let X = 0, Z = 0; // half-extents of the main mass, in its own axes
+    for (let i = 0; i < m.v.length; i += 3) { const a = m.v[i], b = m.v[i + 2]; X = Math.max(X, Math.abs(a * m.c - b * m.s)); Z = Math.max(Z, Math.abs(a * m.s + b * m.c)); }
+
+    // One building is a model; several grown together are a place.
+    const c = stream(seed, 'complex'), local = (x, z) => [x * Math.cos(yaw) + z * Math.sin(yaw), 0, z * Math.cos(yaw) - x * Math.sin(yaw)];
+    const second = c.pick(Object.keys(heroes).filter(k => k !== kind && k !== 'wall')), side = c.sign();
+    const annex = (name, s, k, out, back) => { m.at(...local(s * X * out, Z * back), yaw + c.pick([0, 0, Math.PI / 2]), k); heroes[name](m, c); };
+    if (c.yes(.8)) annex(second, side, c.r(.4, .72), c.r(.8, 1.15), c.r(.5, 1.3));
+    if (c.yes(.45)) annex(c.pick(['massif', 'drums', 'slabs', 'ziggurat']), -side, c.r(.3, .5), c.r(.9, 1.3), c.r(-.2, 1));
+    m.at(0, 0, 0, yaw);
+    if (c.yes(.65)) mass(m, c, side * X * c.r(.2, .6), BASE, Z * c.r(.5, 1), X * c.r(1.8, 3), c.r(26, 60), Z * .5, .98, .8);
+    const fitEnd = m.v.length;
+    // The town at its feet: small, many, and mostly on the near side.
+    for (let i = c.i(12, 30); i > 0; i--) {
+      const u = c.r(-1.5, 1.5), front = Math.abs(u) > 1.05 ? c.r(-1.2, .8) : -c.r(1.02, 1.4), k = c.r(.1, .3) * (c.yes(.12) ? 1.8 : 1);
+      m.at(...local(u * X, front * Z), yaw + c.pick([0, 0, 0, Math.PI / 2, .4]), k);
+      minor[c.pick(['heap', 'heap', 'heap', 'dome', 'tower', 'vault', 'pylon'])](m, c, 1);
+    }
+    const heroEnd = m.v.length;
+
+    // Lens: vertical-shift camera, so verticals stay vertical.
+    const view = plan.f(), F = W * plan.r(.8, 1.25);
+    const eye = view < .3 ? plan.r(4, 14) : view < .75 ? plan.r(30, 75) : plan.r(95, 150);
+    const HY = H * (view < .3 ? plan.r(.78, .88) : view < .75 ? plan.r(.6, .74) : plan.r(.42, .54));
+    const topAt = plan.r(.04, .15) * H, wide = plan.r(1, 1.5), offX = frontal ? 0 : plan.r(-.09, .09) * W;
+    let D = 0;
+    for (let i = 0; i < fitEnd; i += 3) {
+      const x = m.v[i], y = m.v[i + 1], z = m.v[i + 2];
+      D = Math.max(D, Math.abs(x) * F / (wide * W / 2) - z, (y - eye) * F / (HY - topAt) - z, 60 - z);
+    }
+    let radius = 0;
+    for (let i = 0; i < heroEnd; i += 3) { m.v[i + 2] += D; m.v[i] += offX * D / F; radius = Math.max(radius, Math.hypot(m.v[i] - offX * D / F, m.v[i + 2] - D)); }
+
+    // Neighbours are placed by where they land in the picture.
+    const r = stream(seed, 'neighbours'), cx = offX * D / F, taken = [[cx, D, radius * .8]];
+    const place = (sx, z, k, type) => {
+      const x = (sx - .5) * W * z / F;
+      if (taken.some(([a, b, q]) => Math.hypot(a - x, b - z) < q + 50 * k)) return;
+      taken.push([x, z, 45 * k]);
+      m.at(x, 0, z, frontal ? 0 : yaw + r.pick([0, 0, .5, -.4])); minor[type](m, r, k);
+    };
+    const types = Object.keys(minor), kin = [r.pick(types), r.pick(types), 'heap'];
+    for (let i = r.i(5, 14); i > 0; i--) place(r.r(-.05, 1.05), D * r.r(.6, 1.7), r.r(.12, .4), r.pick(kin));
+    for (let i = r.i(2, 7); i > 0; i--) place(r.r(0, 1), D * r.r(2.2, 5), r.r(.8, 2), r.pick(['pylon', 'tower', 'heap', 'dome']));
+
+    // A processional line of monoliths: the cheapest way to say "enormous".
+    if (r.yes(.4)) {
+      const n = r.i(6, 11), k = r.r(.1, .2), sides = frontal ? [-1, 1] : [r.sign()], lane = radius * r.r(.22, .4);
+      const far = D - radius * .95, near = Math.max(70, D * .22);
+      for (const s of sides) for (let i = 0; i < n; i++) {
+        const u = i / (n - 1), z = near + (far - near) * u;
+        if (far < near * 1.4) break;
+        m.at(cx * u + s * lane, 0, z, 0); m.box(0, BASE, 0, 26 * k, 120 * k, 20 * k, { tw: .8, td: .8 });
+      }
+    }
+    // Something close, cropped by the frame.
+    if (r.yes(.25)) {
+      const s = r.sign(), z = D * r.r(.24, .36), x = s * W * z / F * r.r(.47, .56), w = W * z / F * r.r(.12, .22);
+      m.at(x, 0, z, frontal ? 0 : yaw); mass(m, r, 0, BASE, 0, w, (HY / F * z + eye) * r.r(.45, 1.2), w * 1.2, r.r(.7, 1), .8, 1);
+    }
+
+    // Sun: from one side, usually over the viewer's shoulder.
+    const u = stream(seed, 'sun'), az = u.sign() * u.r(.55, 1.25), back = u.yes(.12) ? 1 : -1, el = u.r(.3, .72);
+    const sun = [Math.sin(az) * Math.cos(el), Math.sin(el), back * Math.cos(az) * Math.cos(el)];
+    return { mesh: m, kind, F, HY, eye, D, sun };
+  }
+
+  // ---------------------------------------------------------------- tracing
+  function accelerate(mesh) {
+    const n = mesh.obj.length, src = mesh.v, cen = new Float64Array(n * 3), order = Array.from({ length: n }, (_, i) => i);
+    for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) cen[i * 3 + a] = (src[i * 9 + a] + src[i * 9 + 3 + a] + src[i * 9 + 6 + a]) / 3;
+    const box = [], link = []; // per node: 6 bounds; [first child | -(start+1), count]
+    const build = (lo, hi) => {
+      const id = link.length / 2; link.push(0, 0);
+      const b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9], c = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
+      for (let i = lo; i < hi; i++) { const t = order[i];
+        for (let k = 0; k < 9; k++) { const a = k % 3, v = src[t * 9 + k]; if (v < b[a]) b[a] = v; if (v > b[a + 3]) b[a + 3] = v; }
+        for (let a = 0; a < 3; a++) { const v = cen[t * 3 + a]; if (v < c[a]) c[a] = v; if (v > c[a + 3]) c[a + 3] = v; } }
+      for (let a = 0; a < 6; a++) box[id * 6 + a] = b[a];
+      if (hi - lo <= 4) { link[id * 2] = -(lo + 1); link[id * 2 + 1] = hi - lo; return id; }
+      let ax = 0; for (let a = 1; a < 3; a++) if (c[a + 3] - c[a] > c[ax + 3] - c[ax]) ax = a;
+      const part = order.slice(lo, hi).sort((p, q) => cen[p * 3 + ax] - cen[q * 3 + ax] || p - q);
+      for (let i = lo; i < hi; i++) order[i] = part[i - lo];
+      const mid = lo + hi >> 1, L = build(lo, mid), R = build(mid, hi);
+      link[id * 2] = L; link[id * 2 + 1] = R; return id;
+    };
+    build(0, n);
+    const B = Float64Array.from(box), K = Int32Array.from(link), T = new Float64Array(n * 9), N = new Float64Array(n * 3);
+    const obj = new Int32Array(n), smooth = new Uint8Array(n), stack = new Int32Array(128);
+    order.forEach((t, i) => {
+      const p = src.slice(t * 9, t * 9 + 9), e = [p[3] - p[0], p[4] - p[1], p[5] - p[2]], f = [p[6] - p[0], p[7] - p[1], p[8] - p[2]];
+      T.set([p[0], p[1], p[2], ...e, ...f], i * 9);
+      const nx = e[1] * f[2] - e[2] * f[1], ny = e[2] * f[0] - e[0] * f[2], nz = e[0] * f[1] - e[1] * f[0], l = Math.hypot(nx, ny, nz) || 1;
+      N.set([nx / l, ny / l, nz / l], i * 3); obj[i] = mesh.obj[t]; smooth[i] = mesh.smooth[t];
+    });
+    const out = { t: 0, tri: -1 };
+    function cast(ox, oy, oz, dx, dy, dz, any) {
+      const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz; let best = 1e9, hit = -1, sp = 0; stack[sp++] = 0;
+      while (sp) {
+        const id = stack[--sp], b = id * 6;
+        let a0 = (B[b] - ox) * ix, a1 = (B[b + 3] - ox) * ix; if (a0 > a1) { const s = a0; a0 = a1; a1 = s; }
+        let c0 = (B[b + 1] - oy) * iy, c1 = (B[b + 4] - oy) * iy; if (c0 > c1) { const s = c0; c0 = c1; c1 = s; }
+        if (c0 > a0) a0 = c0; if (c1 < a1) a1 = c1;
+        c0 = (B[b + 2] - oz) * iz; c1 = (B[b + 5] - oz) * iz; if (c0 > c1) { const s = c0; c0 = c1; c1 = s; }
+        if (c0 > a0) a0 = c0; if (c1 < a1) a1 = c1;
+        if (a1 < 0 || a0 > a1 || a0 > best) continue;
+        const k = K[id * 2];
+        if (k >= 0) { stack[sp++] = k; stack[sp++] = K[id * 2 + 1]; continue; }
+        for (let i = -k - 1, e = i + K[id * 2 + 1]; i < e; i++) {
+          const q = i * 9, e1 = T[q + 3], e2 = T[q + 4], e3 = T[q + 5], f1 = T[q + 6], f2 = T[q + 7], f3 = T[q + 8];
+          const px = dy * f3 - dz * f2, py = dz * f1 - dx * f3, pz = dx * f2 - dy * f1, det = e1 * px + e2 * py + e3 * pz;
+          if (det > -1e-9 && det < 1e-9) continue;
+          const v = 1 / det, sx = ox - T[q], sy = oy - T[q + 1], sz = oz - T[q + 2], u = (sx * px + sy * py + sz * pz) * v;
+          if (u < -1e-9 || u > 1 + 1e-9) continue;
+          const rx = sy * e3 - sz * e2, ry = sz * e1 - sx * e3, rz = sx * e2 - sy * e1, w = (dx * rx + dy * ry + dz * rz) * v;
+          if (w < -1e-9 || u + w > 1 + 1e-9) continue;
+          const t = (f1 * rx + f2 * ry + f3 * rz) * v;
+          if (t > 1e-4 && t < best) { best = t; hit = i; if (any) return true; }
+        }
+      }
+      if (any) return false;
+      out.t = best; out.tri = hit; return out;
+    }
+    return { cast, N, T, obj, smooth };
+  }
+
+  // ---------------------------------------------------------------- picture
+  // Output is an index buffer, not colour, so palettes can be swapped instantly.
+  //   bits 0-1 tone (0 lit .. 3 darkest)   2-3 material   4-5 distance   6-7 ink
+  const SKY = 0, SAND = 1, CONCRETE = 2, GROUND = -1, NOTHING = -2;
+
+  function render(seed) {
+    const sc = compose(seed), { F, HY, eye, D, sun } = sc, g = accelerate(sc.mesh), { N, T, obj, smooth } = g;
+    const tri = new Int32Array(W * H), inv = new Float64Array(W * H), px = new Uint8Array(W * H);
+    const [lx, ly, lz] = sun;
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+      const dx = (x + .5 - W / 2) / F, dy = (HY - y - .5) / F, hit = g.cast(0, eye, 0, dx, dy, 1, false);
+      let t = hit.t, id = hit.tri;
+      if (dy < 0 && -eye / dy < t) { t = -eye / dy; id = GROUND; }
+      if (id === -1 && t >= 1e9) { tri[i] = NOTHING; continue; }
+      tri[i] = id; inv[i] = 1 / t;
+      let nx = 0, ny = 1, nz = 0;
+      if (id >= 0) { nx = N[id * 3]; ny = N[id * 3 + 1]; nz = N[id * 3 + 2]; if (nx * dx + ny * dy + nz > 0) { nx = -nx; ny = -ny; nz = -nz; } }
+      const lit = nx * lx + ny * ly + nz * lz, e = .02 + t * 2e-5;
+      const dark = lit <= .02 || (t < D * 9 && g.cast(dx * t + nx * e, eye + dy * t + ny * e, t + nz * e, lx, ly, lz, true));
+      const tone = id === GROUND ? (dark ? 2 : 0) : dark ? (ny < -.3 || lit < -.5 ? 3 : 2) : lit > .5 || ny > .9 ? 0 : 1;
+      px[i] = tone | (id === GROUND ? SAND : CONCRETE) << 2 | (t < D * 1.7 ? 0 : t < D * 3.2 ? 1 : 2) << 4;
+    }
+
+    // Ink. 1/depth is linear across a flat face, so extending each face one pixel
+    // tells a real gap (contour) from two faces that simply meet (crease).
+    const ink = new Uint8Array(W * H), extend = (id, x, y) => {
+      const dx = (x + .5 - W / 2) / F, dy = (HY - y - .5) / F;
+      if (id === GROUND) return -dy / eye;
+      if (id === NOTHING) return 0;
+      const a = N[id * 3], b = N[id * 3 + 1], c = N[id * 3 + 2], q = id * 9;
+      return (a * dx + b * dy + c) / (a * T[q] + b * (T[q + 1] - eye) + c * T[q + 2]);
+    };
+    const mark = (i, v) => { if (ink[i] < v) ink[i] = v; };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let dir = 0; dir < 2; dir++) {
+      const x2 = x + (dir ? 0 : 1), y2 = y + dir; if (x2 >= W || y2 >= H) continue;
+      const i = y * W + x, j = y2 * W + x2, a = tri[i], b = tri[j];
+      if (a === b) continue;
+      if (a < 0 && b < 0) { mark(j, 1); continue; } // horizon
+      const wi = inv[i], wj = inv[j], near = wi > wj ? i : j, far = near === i ? j : i;
+      const p = wi - extend(b, x, y), q = extend(a, x2, y2) - wj, w = Math.max(wi, wj);
+      const gap = p * q > 0 && Math.min(Math.abs(p), Math.abs(q)) > w * .004;
+      if (gap) {
+        mark(near, 1);
+        const deep = inv[far] < inv[near] * .93, close = inv[near] > 1 / (D * 1.7);
+        if (deep && close) mark(far, 2);
+      } else {
+        if (a >= 0 && b >= 0 && obj[a] === obj[b]) {
+          if (smooth[a] && smooth[b]) continue;
+          if (Math.abs(N[a * 3] * N[b * 3] + N[a * 3 + 1] * N[b * 3 + 1] + N[a * 3 + 2] * N[b * 3 + 2]) > .9) continue;
+        }
+        if (w < 1 / (D * 3.2)) continue; // no inner lines on the far horizon
+        mark(near, 1);
+      }
+    }
+    // Where thin lines pack too tightly to read, lift the pen and lay down tone instead.
+    const packed = [];
+    for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) {
+      const i = y * W + x; if (ink[i] !== 1) continue;
+      let n = 0; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (ink[i + b * W + a]) n++;
+      if (n >= 14) packed.push(i);
+    }
+    for (const i of packed) { ink[i] = 0; if (tri[i] >= 0) px[i] |= 3; }
+    for (let i = 0; i < px.length; i++) if (ink[i]) {
+      // A contour drawn on the far side takes the near side's distance: keep it black.
+      const d = ink[i] === 2 || tri[i] === GROUND && inv[i] === 0 ? 0 : px[i] >> 4 & 3;
+      px[i] = px[i] & 15 | d << 4 | 1 << 6;
+    }
+    return { width: W, height: H, px, kind: sc.kind, triangles: sc.mesh.obj.length };
+  }
+
+  // ---------------------------------------------------------------- colour
+  // Placeholder palette until step 6. tones run lit -> darkest.
+  const DRAFT = { ink: '#1d1b19', sky: '#e4e6e1', haze: '#dcdbd2',
+    sand: ['#efe6d0', '#e2d6ba', '#b9ab92', '#9c8f7a'], concrete: ['#f6f3ec', '#cfcac0', '#918c86', '#6c6865'] };
+  function lookup(pal) {
+    const rgb = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)), mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+    const lut = new Uint8Array(256 * 3), haze = rgb(pal.haze);
+    for (let c = 0; c < 256; c++) {
+      const tone = c & 3, mat = c >> 2 & 3, far = c >> 4 & 3, ink = c >> 6;
+      const base = ink ? rgb(pal.ink) : mat === SKY ? rgb(pal.sky) : rgb((mat === SAND ? pal.sand : pal.concrete)[tone]);
+      const k = mat === SKY && !ink ? 0 : mat === SAND && !ink ? [0, .15, .3][far] : [0, .4, .68][far];
+      lut.set(mix(base, haze, k || 0), c * 3);
+    }
+    return lut;
+  }
+  function paint(img, rgba, pal = DRAFT) {
+    const lut = lookup(pal);
+    for (let i = 0; i < img.px.length; i++) { const c = img.px[i] * 3; rgba[i * 4] = lut[c]; rgba[i * 4 + 1] = lut[c + 1]; rgba[i * 4 + 2] = lut[c + 2]; rgba[i * 4 + 3] = 255; }
+    return rgba;
+  }
+
+  const A = 'ash basalt bone brine cinder clay dune dust ember flint gravel iron lime ochre quartz rust salt sand slate umber'.split(' ');
+  const Z = 'arch bastion bunker citadel court dam dome gate hall keep plinth pylon ramp silo slab spire stair tower vault wall'.split(' ');
+  const randomSeed = () => { const p = l => l[Math.floor(Math.random() * l.length)]; return `${p(A)}-${p(Z)}-${100 + Math.floor(Math.random() * 900)}`; };
+
+  return { W, H, render, paint, randomSeed };
+})();
+</script>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id), { W, H } = Brutalism, SCALE = 6;
+  const view = $('view'), ctx = view.getContext('2d');
+  let current = '';
+
+  function draw(seed) {
+    seed = seed.trim() || Brutalism.randomSeed();
+    current = $('seed').value = seed;
+    const data = ctx.createImageData(W, H);
+    Brutalism.paint(Brutalism.render(seed), data.data);
+    ctx.putImageData(data, 0, 0);
+    try { history.replaceState(null, '', '#' + encodeURIComponent(seed)); } catch {}
+  }
+  // Show whole multiples of a pixel, so every drawn pixel is the same size.
+  function fit() {
+    const dpr = window.devicePixelRatio || 1, s = $('stage');
+    const k = Math.min((s.clientWidth - 4) * dpr / W, (s.clientHeight - 4) * dpr / H), n = k >= 1 ? Math.floor(k) : k;
+    view.style.boxSizing = 'content-box'; view.style.width = W * n / dpr + 'px'; view.style.height = H * n / dpr + 'px';
+  }
+  function save() {
+    const big = document.createElement('canvas'); big.width = W * SCALE; big.height = H * SCALE;
+    const c = big.getContext('2d'); c.imageSmoothingEnabled = false; c.drawImage(view, 0, 0, big.width, big.height);
+    const name = 'brutalism-' + (current.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'seed') + '.png';
+    big.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png');
+  }
+  const fromHash = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
+
+  $('controls').addEventListener('submit', e => { e.preventDefault(); draw($('seed').value); });
+  $('random').addEventListener('click', () => draw(Brutalism.randomSeed()));
+  $('save').addEventListener('click', save);
+  addEventListener('resize', fit);
+  addEventListener('hashchange', () => { const s = fromHash(); if (s && s !== current) draw(s); });
+  fit(); draw(fromHash());
+})();
+</script>
+</body>
+</html>
