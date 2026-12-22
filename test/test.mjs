@@ -11,6 +11,17 @@ B.render('', 1); B.render('砂漠 🏜', 1);
 { const P = B.prepare('dune', 1), whole = B.band(P, 0, 400), a = B.band(P, 0, 137), b = B.band(P, 137, 400);
   assert(Buffer.compare(Buffer.from(whole), Buffer.concat([a, b])) === 0, 'strips join without a seam'); }
 
+// Asking for a sun, moons or an empty sky must give one you can actually see.
+for (let i = 0; i < 6; i++) for (const [sky, want] of [['sun', 2], ['moons', 1], ['empty', 0]]) {
+  const p = B.render('sky-' + i, .5, sky); let seen = 0, wrong = 0;
+  for (let k = 0; k < p.px.length; k += B.LAYERS) if (p.px[k] >> 2 === 0 && p.px[k + 2] > 40) p.px[k + 1] === want ? seen++ : wrong++;
+  assert(wrong === 0 && (want ? seen > 3 : seen === 0), `sky-${i} ${sky}: ${seen} right, ${wrong} wrong`);
+}
+// Every preset, at every extreme of the sliders, stays a real colour.
+for (const name of Object.keys(B.PALETTES)) for (const v of [-100, 0, 100]) {
+  const m = B.mixInk(name, { hue: v, warmth: v, contrast: v, haze: v }); assert([...m.fills, ...m.fog, ...m.ink, ...m.haze].every(x => x >= -.01 && x <= 255.01), name + ' ' + v);
+}
+
 const lands = {};
 const count = Number(process.argv[2] || 40), kinds = new Set(); let slowest = 0;
 for (let i = 0; i < count; i++) {

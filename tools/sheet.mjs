@@ -1,18 +1,18 @@
-// Contact sheet: node tools/sheet.mjs out.png [--scale=3] [seed seed ...]
+// Contact sheet: node tools/sheet.mjs out.png [--scale=3] [--color=Dusk] [--sky=sun] [seed seed ...]
 // With no seeds listed it draws sheet-1 ... sheet-12. Order: left to right, top to bottom.
 import { writeFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 import B from './engine.mjs';
 
-const args = process.argv.slice(2), flag = args.find(a => a.startsWith('--scale=')), S = flag ? +flag.slice(8) : 1;
-const [out = 'sheet.png', ...given] = args.filter(a => a !== flag), BW = B.W * S, BH = B.H * S;
+const args = process.argv.slice(2), flag = n => (args.find(a => a.startsWith(`--${n}=`)) || '').split('=')[1], S = +flag('scale') || 1, names = Object.keys(B.PALETTES), color = flag('color');
+const [out = 'sheet.png', ...given] = args.filter(a => !a.startsWith('--')), BW = B.W * S, BH = B.H * S;
 const seeds = given.length ? given : Array.from({ length: 12 }, (_, i) => `sheet-${i + 1}`);
 const cols = Math.min(3, seeds.length), rows = Math.ceil(seeds.length / cols), gap = 12;
 const w = cols * (BW + gap) + gap, h = rows * (BH + gap) + gap, raw = Buffer.alloc((w * 3 + 1) * h, 0x3a);
 for (let y = 0; y < h; y++) raw[y * (w * 3 + 1)] = 0;
 
 seeds.forEach((seed, n) => {
-  const t = performance.now(), img = B.render(seed, S), rgba = B.paint(img, new Uint8Array(BW * BH * 4));
+  const t = performance.now(), img = B.render(seed, S, flag('sky')), rgba = B.paint(img, new Uint8Array(BW * BH * 4), B.mixInk(color === 'each' ? names[n % names.length] : color));
   console.log(`${n + 1}. ${seed}  ${img.kind} / ${img.land}  ${img.triangles} triangles  ${Math.round(performance.now() - t)} ms`);
   const x0 = gap + (n % cols) * (BW + gap), y0 = gap + Math.floor(n / cols) * (BH + gap);
   for (let y = 0; y < BH; y++) for (let x = 0; x < BW; x++) for (let c = 0; c < 3; c++)

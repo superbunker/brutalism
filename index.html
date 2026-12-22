@@ -20,6 +20,15 @@
   button, select { background: #efece4; cursor: pointer; }
   button:hover { background: #fff; }
   button:active { background: #1d1b19; color: #fff; }
+  #paint { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: center; }
+  #paint label { display: flex; align-items: center; gap: 6px; }
+  #paint input[type=range] { width: 96px; height: 24px; padding: 0; border: 0; background: none; accent-color: #1d1b19; }
+  #colours { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  #colours input { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; }
+  #colours span { display: block; width: 76px; height: 40px; border: 2px solid #1d1b19; cursor: pointer; text-align: center; padding-top: 19px; font-size: 12px; }
+  #colours b { font-weight: normal; }
+  #colours input:checked + span { outline: 3px solid #b4502a; }
+  #colours input:focus-visible + span { outline: 3px dashed #b4502a; }
   :focus-visible { outline: 2px solid #b4502a; outline-offset: 2px; }
 </style>
 </head>
@@ -36,9 +45,24 @@
     <option value="6" selected>Full (3840 x 2400)</option>
     <option value="12">Poster (7680 x 4800)</option>
   </select>
+  <label for="sky">Sky</label>
+  <select id="sky">
+    <option value="seed">From seed</option>
+    <option value="sun">Sun</option>
+    <option value="moons">Moons</option>
+    <option value="empty">Empty</option>
+  </select>
   <button type="button" id="save">Download PNG</button>
   <span id="status" role="status"></span>
 </form>
+<div id="paint">
+  <div id="colours" role="radiogroup" aria-label="Color preset"></div>
+  <label>Hue <input type="range" id="hue" min="-180" max="180" value="0"></label>
+  <label>Warmth <input type="range" id="warmth" min="-100" max="100" value="0"></label>
+  <label>Contrast <input type="range" id="contrast" min="-100" max="100" value="0"></label>
+  <label>Haze <input type="range" id="haze" min="-100" max="100" value="0"></label>
+  <button type="button" id="reset">Reset</button>
+</div>
 
 <!-- ENGINE: no DOM in here. tools/sheet.mjs and test/test.mjs run this same block in Node. -->
 <script id="engine">
@@ -451,7 +475,7 @@ const Brutalism = (() => {
       const ax = P[r] - P[l], ay = P[r + 1] - P[l + 1], bx = P[f] - P[n], by = P[f + 1] - P[n + 1], bz = P[f + 2] - P[n + 2];
       const x = -ay * bz, y = ax * bz, z = ay * bx - ax * by, d = Math.hypot(x, y, z) || 1; Q.set([x / d, y / d, z / d], id(i, j) * 3);
     }
-    for (let pass = 0; pass < 2; pass++) { const O = Q.slice(); for (let j = 1; j < nz; j++) for (let i = 1; i < nx; i++) { const k = id(i, j) * 3; let l = 0; for (let a = 0; a < 3; a++) { const o = k + a; Q[o] = O[o] * 2 + O[o - 3] + O[o + 3] + O[o - (nx + 1) * 3] + O[o + (nx + 1) * 3]; l += Q[o] * Q[o]; } l = Math.sqrt(l) || 1; for (let a = 0; a < 3; a++) Q[k + a] /= l; } }
+    for (let pass = 0; pass < 5; pass++) { const O = Q.slice(); for (let j = 1; j < nz; j++) for (let i = 1; i < nx; i++) { const k = id(i, j) * 3; let l = 0; for (let a = 0; a < 3; a++) { const o = k + a; Q[o] = O[o] * 2 + O[o - 3] + O[o + 3] + O[o - (nx + 1) * 3] + O[o + (nx + 1) * 3]; l += Q[o] * Q[o]; } l = Math.sqrt(l) || 1; for (let a = 0; a < 3; a++) Q[k + a] /= l; } }
     const v = new Float32Array(nx * nz * 18), vn = new Float32Array(v.length); let t = 0;
     const put = k => { k *= 3; for (let a = 0; a < 3; a++) { v[t] = P[k + a]; vn[t++] = Q[k + a]; } };
     (function split(i0, i1, j0, j1) { // already in tree order, so no sorting later
@@ -532,7 +556,7 @@ const Brutalism = (() => {
 
     // Boulders: heaped on granite, scattered at the foot of anything else.
     const b = stream(seed, 'boulders'); m.mat = 1;
-    const drop = (x, z, q, lift, fine = 7) => { const g = [ground(x, z), ground(x - q, z), ground(x + q, z), ground(x, z - q), ground(x, z + q)], low = Math.min(...g); if (Math.max(...g) - low > q * 2.4) return; m.at(x, low + q * lift, z, b.r(0, 3)); m.boulder(b, q, fine); };
+    const drop = (x, z, q, lift, fine = 7) => { const g = [ground(x, z), ground(x - q, z), ground(x + q, z), ground(x, z - q), ground(x, z + q)], low = Math.min(...g); if (Math.max(...g) - low > q * (fine > 7 ? 1 : 1.7)) return; m.at(x, low + q * lift, z, b.r(0, 3)); m.boulder(b, q, fine); };
     if (land.kind === 'granite') {
       for (let i = b.i(24, 38); i > 0; i--) {
         const L = b.yes(.8) ? land.lumps[Math.floor(b.f() * Math.min(3, land.lumps.length))] : b.pick(land.lumps), a = b.r(Math.PI * .95, Math.PI * 2.05), e = L.r * b.r(.35, 1.05);
@@ -546,13 +570,14 @@ const Brutalism = (() => {
     // A road, laid slab by slab along a spline from the viewer to the door.
     const w = stream(seed, 'road'), [gx, gz] = local(0, -Z * 1.04), end = [gx + cx, gz + D], road = []; m.mat = 0;
     if (end[1] > 90 && w.yes(.8)) {
-      const z0 = Math.max(14, eye * F / (H - HY) * .8), wide = w.r(9, 17); let at, gentle = 1e9;
+      const z0 = Math.max(7, eye * F / (H - HY) * .45), wide = w.r(9, 17); let at, gentle = 1e9;
       for (let k = 0; k < 12 && gentle > .22; k++) { // survey a few routes and keep the gentlest
         const s = w.sign(), a = [s * z0 * W / F * w.r(.05, .4), z0], b = [a[0] + s * w.r(-.2, .5) * D * .4, z0 + (end[1] - z0) * .45], c = [end[0] - s * D * w.r(0, .3), z0 + (end[1] - z0) * .72];
         const go = t => { const u = 1 - t; return [0, 1].map(k => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * end[k]); };
         let steep = 0, p = go(0), h = ground(...p); for (let i = 1; i <= 60; i++) { const q = go(i / 60), g = ground(...q); steep = Math.max(steep, Math.abs(g - h) / Math.hypot(q[0] - p[0], q[1] - p[1])); p = q; h = g; }
         if (steep < gentle) { gentle = steep; at = go; }
       }
+      if (gentle < .4) {
       let len = 0; for (let i = 0; i < 40; i++) { const p = at(i / 40), q = at((i + 1) / 40); len += Math.hypot(p[0] - q[0], p[1] - q[1]); }
       const n = Math.min(110, Math.round(len / 8)), rim = i => { const t = i / n, p = at(t), q = at(t + .002), d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = (q[1] - p[1]) / d * wide / 2, nz = -(q[0] - p[0]) / d * wide / 2; return [p, [p[0] - nx, p[1] - nz], [p[0] + nx, p[1] + nz], Math.max(ground(p[0], p[1]), ground(p[0] - nx, p[1] - nz), ground(p[0] + nx, p[1] + nz)) + .35]; };
       m.at(0, 0, 0, 0);
@@ -561,6 +586,7 @@ const Brutalism = (() => {
         const A = [p[1][0], p[3], p[1][1]], B = [p[2][0], p[3], p[2][1]], C = [q[2][0], q[3], q[2][1]], E = [q[1][0], q[3], q[1][1]], low = v => [v[0], v[1] - 4, v[2]];
         m.quad(A, B, C, E); m.quad(A, E, low(E), low(A)); m.quad(B, C, low(C), low(B)); m.quad(A, B, low(B), low(A));
         if (i % 4 === 2) for (const v of [A, B]) { m.at(v[0], v[1], v[2], 0); m.box(0, -2, 0, .9, 5.4, .9, { tw: .8, td: .8 }); m.at(0, 0, 0, 0); }
+      }
       }
     }
     // Slabs that fell off something, long ago.
@@ -654,7 +680,7 @@ const Brutalism = (() => {
   const LAYERS = 6, SKY = 0, SAND = 1, CONCRETE = 2, ROCK = 3, PLANT = 4, FIGURE = 5, GROUND = -3, NOTHING = -2;
 
   // Everything about a seed that does not depend on which rows are being drawn.
-  function prepare(seed, scale) {
+  function prepare(seed, scale, skyMode = 'seed') {
     const sc = compose(seed), m = sc.mesh, n = m.obj.length, sheet = drape(sc.land, sc);
     const g = accelerate(m.v, m.vn, n, false), l = accelerate(sheet.v, sheet.vn, sheet.count, true);
     const obj = new Int32Array(n), smooth = new Uint8Array(n), box = new Float64Array((m.id + 1) * 6).fill(1e9), mats = Uint8Array.from(m.mats);
@@ -697,10 +723,35 @@ const Brutalism = (() => {
       if (lit > best * seen) { best = lit / (seen || 1); sun = c; } if (best > .4) break;
     }
 
-    // Sky: ruled lines that open out toward the horizon, and usually a moon.
-    const k = stream(seed, 'sky'), rules = [], moons = []; let y = 0, gap = 4.2; while (y < H) { rules.push(y * scale); y += gap / 6 * 6 / 4; gap *= 1.022; }
-    if (k.yes(.7)) { const R = k.r(24, 78); moons.push([k.r(.08, .92) * W, k.r(.06, .32) * H, R, k.r(-.7, .7)]); if (k.yes(.35)) { const q = moons[0]; moons.push([q[0] + k.sign() * R * k.r(1.5, 2.4), q[1] + R * k.r(-.6, .8), R * k.r(.12, .3), q[3]]); } }
-    return { ...sc, mesh: null, sun, scale, pen, F, HY: sc.HY * scale, W: W * scale, H: H * scale, g, l, obj, smooth, mats, box, pu, pv, skin, door, count: n, rules, moons: moons.map(q => [q[0] * scale, q[1] * scale, q[2] * scale, q[3]]) };
+    // Sky: ruled lines that open out toward the horizon, then perhaps a sun or some moons.
+    const rules = []; for (let y = 0, gap = 4.2; y < H; gap *= 1.022) { rules.push(y * scale); y += gap / 4; }
+    // How much of a disc the hills and buildings leave showing.
+    const shown = (x, y, r) => {
+      let seen = 0, n = 0;
+      for (let i = 0; i < 40; i++) { const a = i * 2.39996, d = r * Math.sqrt((i + .5) / 40), X = x + Math.cos(a) * d, Y = y + Math.sin(a) * d; if (X < 0 || X > W || Y < 0) continue; n++;
+        const dx = (X - W / 2) / sc.F, dy = (sc.HY - Y) / sc.F; if (dy > 0 && g.cast(0, sc.eye, 0, dx, dy, 1, false, 1e9).tri < 0 && l.cast(0, sc.eye, 0, dx, dy, 1, false, 1e9).tri < 0) seen++; }
+      return n > 12 ? seen / 40 : 0;
+    };
+    const discs = [], k = stream(seed, 'sky'), pick = k.f(), what = skyMode === 'seed' ? (pick < .42 ? 'empty' : pick < .7 ? 'moons' : 'sun') : skyMode;
+    if (what === 'sun') { // from our own sun seen from here, about half a degree across, to wider than the horizon
+      const q = stream(seed, 'sun disc'), least = Math.tan(.2665 * Math.PI / 180) * sc.F, side = Math.sign(sun[0]) || 1; let r = least * Math.pow(W * .8 / least, q.f()), best = null, most = 0;
+      for (let i = 0; i < 90; i++) { // try places until enough of it shows; stray further, then shrink, if the hills are in the way
+        const loose = Math.min(1, i / 45), big = clamp(r / 160), x = W * (.5 + (i > 20 && i % 2 ? -side : side) * (q.r(.14 - .14 * loose, .42 + .05 * loose) * (1 - big) + q.r(0, .22 + .2 * loose) * big));
+        const y = Math.max(H * .03 + r, big < .4 ? q.r(.05, .62 - .3 * loose) * sc.HY : sc.HY - r * q.r(-.1 + .5 * loose, .75 + .25 * loose)), v = shown(x, y, r);
+        if (v > most) { most = v; best = [x, y, r, 2, 0]; }
+        if (v >= (big > .4 ? .3 : .7)) break;
+        if (i >= 45) { if (most > .15) break; r = Math.max(least, r * .88); }
+      }
+      if (best) discs.push(best);
+    } else if (what === 'moons') {
+      const q = stream(seed, 'moons'), phase = Math.pow(q.f(), .8) * 1.5 + .1;
+      for (let n = q.pick([1, 1, 1, 2, 2, 3, 4, 5]), tries = 0; discs.length < n && tries < 90; tries++) {
+        const r = 2.5 * Math.pow(discs.length ? 16 : 48, q.f()), x = q.r(.03, .97) * W, y = q.r(.05, .72) * sc.HY;
+        if (y - r < -r * .5 || discs.some(d => Math.hypot(d[0] - x, d[1] - y) < d[2] + r + 6) || shown(x, y, r) < .4) continue;
+        discs.push([x, y, r, 1, phase * q.r(.9, 1.1)]);
+      }
+    }
+    return { ...sc, mesh: null, sun, scale, pen, F, HY: sc.HY * scale, W: W * scale, H: H * scale, g, l, obj, smooth, mats, box, pu, pv, skin, door, count: n, rules, discs: discs.map(q => [q[0] * scale, q[1] * scale, q[2] * scale, q[3], q[4]]) };
   }
 
   const hash = (x, y) => { let h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
@@ -723,7 +774,7 @@ const Brutalism = (() => {
       h = l.cast(0, eye, 0, dx, dy, 1, false, t);
       if (h.tri >= 0) { t = h.t; k = h.tri; id = k + count; u = h.u; w = h.w; V = l.V; }
       if (dy < 0 && -eye / dy < t) { t = -eye / dy; id = GROUND; }
-      if (id === -1) { S.id = NOTHING; S.fill = 0; S.t = 1e9; return; }
+      if (id === -1) { S.id = NOTHING; S.fill = 0; S.t = 1e9; for (const d of P.discs) if (Math.hypot(x - d[0], y - d[1]) < d[2]) S.fill = d[3]; return; }
       let nx = 0, ny = 1, nz = 0, fx = 0, fy = 1, fz = 0;
       if (id >= 0) {
         const N = id < count ? g.N : l.N, o = k * 9, v = 1 - u - w; fx = N[k * 3]; fy = N[k * 3 + 1]; fz = N[k * 3 + 2];
@@ -768,8 +819,8 @@ const Brutalism = (() => {
         const steep = clamp((.86 - S.ny) * 8), grad = Math.hypot(q[1] - Y, q[4] - Y) || 1e-6;
         if (id >= count) a = ladder(Y + 2.2 * NZ.n(X / 31, Z / 31), grad, 1.5, 9 * pen, .36 * pen) * steep * .8;
         if (t < D * 1.8) { // joints and cracks
-          const s = id >= count ? 30 : 9, f = (x, y, z) => NZ.fbm((x * .8 + z * .6) / s, y / (s * 4.5) + (x - z) / s * .1, 2) - .5, v = f(X, Y, Z), gr = Math.hypot(f(q[0], q[1], q[2]) - v, f(q[3], q[4], q[5]) - v) || 1;
-          const on = clamp((NZ.n(X / s * .7 + 40, Y / s * .7 + Z / s * .5) - .52) * 7); a = Math.max(a, cover(Math.abs(v) / gr,   .5 * pen) * on * 1.5);
+          const s = id >= count ? 26 : 7, f = (x, y, z) => (x * .8 + z * .6) / s + .9 * NZ.n(y / (s * 1.6), (x - z) / (s * 6)), v = f(X, Y, Z), gr = Math.hypot(f(q[0], q[1], q[2]) - v, f(q[3], q[4], q[5]) - v) || 1;
+          const on = clamp((NZ.n(Math.round(v) * 7.3 + 40, Y / s * .55) - .65) * 9) * (id < count ? 1 : steep); if (on && gr < .12 && (id < count || steep > 0)) a = Math.max(a, cover(nearest(v) / gr, .5 * pen) * on * 1.5);
         }
         return a;
       }
@@ -852,7 +903,7 @@ const Brutalism = (() => {
         if (land && inv[far] > inv[near] * .9 || soft && same) continue; // ripples, not ridges
         const e = near === i ? edge(a, cx, cy, dx, dy) : edge(b, dx, dy, cx, cy), s = e ? (near === i ? e[0] : 1 - e[0]) : .5;
         const deep = clamp((1 - inv[far] / inv[near]) * 9 - .3) * clamp(2.2 - 1 / (inv[near] * D)), half = soft ? .34 * pen : thin + (heavy - thin) * deep;
-        put(s, e ? e[1] : dir ? 0 : 1, e ? e[2] : dir ? 1 : 0, half, soft ? fade * .6 : fade, near);
+        put(s, e ? e[1] : dir ? 0 : 1, e ? e[2] : dir ? 1 : 0, half, soft ? fade * .8 : fade, near);
       } else {
         if (land || a === GROUND || b === GROUND || ma > 1 || mb > 1) continue;
         if (same) { if (smooth[a] && smooth[b]) continue; if (Math.abs(g.N[a * 3] * g.N[b * 3] + g.N[a * 3 + 1] * g.N[b * 3 + 1] + g.N[a * 3 + 2] * g.N[b * 3 + 2]) > .9) continue; }
@@ -882,12 +933,13 @@ const Brutalism = (() => {
       for (let x = 0; x < W; x++, i++) {
         const mat = fill[i] >> 2, tone = fill[i] & 3; let v = 0;
         if (mat === SKY) {
-          v = ruled * .5;
-          for (const [mx, my, r, bend] of P.moons) {
+          v = ruled * .5; fill[i] = 0; mix[i] = 0;
+          for (const [mx, my, r, kind, phase] of P.discs) {
             const dx = x + .5 - mx, dy = y + .5 - my, d = Math.hypot(dx, dy) - r; if (d > 3 * pen) continue;
-            const inside = clamp(.5 - d); if (inside > 0) { other[i] = 1; mix[i] = byte(inside); }
-            const s = Math.hypot(dx - lx * r * .55, dy + ly * r * .55 + bend * 0) - r * .96, shade = clamp(s * .6) * inside, hy = nearest((x + y) / 1.41421 / (5.4 * pen)) * 5.4 * pen;
-            v = v * (1 - inside) + shade * cover(hy, .36 * pen) * .55; ink[i] = Math.max(ink[i], cover(Math.abs(d), .55 * pen) * 150);
+            const inside = clamp(.5 - d); if (inside > 0) { other[i] = kind; mix[i] = byte(inside); }
+            v *= 1 - inside; if (kind === 2) continue; // the sun is a flat disc, and nothing else
+            const dark = clamp((Math.hypot(dx - lx * r * phase, dy + ly * r * phase) - r) * .6 + .5) * inside, hy = nearest((x + y) / 1.41421 / (5.4 * pen)) * 5.4 * pen;
+            v += dark * cover(hy, .36 * pen) * .55; ink[i] = Math.max(ink[i], cover(Math.abs(d), .55 * pen) * 150);
           }
         } else if (tone && mat !== FIGURE) {
           const k = turn[i], gap = gaps[tone] * pen * (mat === SAND ? .9 : 1), at = k === 0 ? (x + y + 1) / 1.41421 : k === 1 ? (x - y) / 1.41421 : k === 2 ? y + .5 : x + .5;
@@ -905,23 +957,53 @@ const Brutalism = (() => {
     return out;
   }
 
-  function render(seed, scale = 3) {
-    const P = prepare(seed, scale);
+  function render(seed, scale = 3, sky = 'seed') {
+    const P = prepare(seed, scale, sky);
     return { width: P.W, height: P.H, px: band(P, 0, P.H), kind: P.kind, land: P.land.kind, triangles: P.count };
   }
 
   // ---------------------------------------------------------------- colour
-  // Placeholder palette until the colour step. Tones run lit -> darkest.
-  const DRAFT = { ink: '#1d1b19', haze: '#dcdbd2', sky: ['#e0e4e1', '#eeefea'], sand: ['#efe6d0', '#e6dabf', '#d0c2a5', '#9c8f7a'], concrete: ['#f7f4ee', '#e2dfd7', '#bdb8b0', '#5d5957'],
-    rock: ['#e3cdb2', '#d6bb9b', '#b3967d', '#836c5b'], plant: ['#b9b48f', '#a5a17c', '#75745a', '#4c4b3c'], figure: ['#3a322e', '#3a322e', '#3a322e', '#3a322e'] };
-  function paint(img, rgba, pal = DRAFT) {
-    const rgb = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)), lut = new Float32Array(32 * 3), [ir, ig, ib] = rgb(pal.ink), [hr, hg, hb] = rgb(pal.haze), p = img.px;
-    [pal.sky, pal.sand, pal.concrete, pal.rock, pal.plant, pal.figure].forEach((c, m) => { for (let t = 0; t < 4; t++) lut.set(rgb(c[Math.min(t, c.length - 1)]), (m * 4 + t) * 3); });
+  // Fills run lit -> darkest. sky: open sky, moon, sun. line: how hard the ruling presses.
+  const PALETTES = {
+    Bone: { ink: '#1d1b19', haze: '#dcdbd2', sky: ['#e0e4e1', '#eeefea', '#e8b48c'], sand: ['#efe6d0', '#e6dabf', '#d0c2a5', '#9c8f7a'], concrete: ['#f7f4ee', '#e2dfd7', '#bdb8b0', '#5d5957'], rock: ['#e3cdb2', '#d6bb9b', '#b3967d', '#836c5b'], plant: ['#b9b48f', '#a5a17c', '#75745a', '#4c4b3c'], figure: ['#3a322e'] },
+    Ink: { ink: '#000000', haze: '#ffffff', line: 2.3, sky: ['#ffffff'], sand: ['#ffffff'], concrete: ['#ffffff', '#ffffff', '#ffffff', '#000000'], rock: ['#ffffff'], plant: ['#ffffff'], figure: ['#000000'] },
+    Noon: { ink: '#2a1408', haze: '#fbe3ae', sky: ['#f7d58c', '#fdf0cc', '#fffbe8'], sand: ['#f6bf6a', '#eda955', '#cf8440', '#8f5128'], concrete: ['#fff1d2', '#f3d6a6', '#c99a6c', '#5e3421'], rock: ['#e08c48', '#cf7438', '#a2502a', '#6b301c'], plant: ['#a59a4c', '#8d8440', '#5f5a2e', '#3c381e'], figure: ['#3b1a10'] },
+    Turquoise: { ink: '#17243a', haze: '#bfe3dc', sky: ['#7cc9c6', '#f4f1dc', '#fbe08a'], sand: ['#f7d9b0', '#f0c69a', '#c99fa0', '#84708c'], concrete: ['#fdf6e3', '#f2dfc6', '#a9a5c0', '#48456e'], rock: ['#f0a48c', '#e28a7a', '#a8657a', '#6a4166'], plant: ['#6fb08a', '#549a7c', '#35706c', '#234c56'], figure: ['#b8323a'] },
+    Dusk: { ink: '#20122e', haze: '#e9a58e', sky: ['#e58f7c', '#fbdcc0', '#ffe9a8'], sand: ['#d98f86', '#c57a80', '#8a5678', '#56385e'], concrete: ['#fbd3b4', '#e0a79f', '#8f6688', '#3a2550'], rock: ['#b4627a', '#994f72', '#653a66', '#40264e'], plant: ['#7c6a86', '#685878', '#46385e', '#2c2244'], figure: ['#241336'] },
+    Night: { ink: '#060a1a', haze: '#36527e', sky: ['#1d2f57', '#e9ecd8', '#d98a5a'], sand: ['#6d86a8', '#5d7599', '#364b76', '#22335a'], concrete: ['#b9cbd6', '#92a8bf', '#4d6590', '#141f42'], rock: ['#5a6c98', '#4b5b88', '#2f3f6c', '#1c294e'], plant: ['#4c7886', '#3e6676', '#28465e', '#1a3048'], figure: ['#f0b45c'] },
+    Blueprint: { ink: '#eef5ff', haze: '#2a5fa8', line: 1.25, sky: ['#1d4f98', '#2a61ae', '#dbe8fa'], sand: ['#1f529c', '#1c4c93', '#194586', '#143a74'], concrete: ['#2c66b4', '#245aa5', '#1a4889', '#0e2f63'], rock: ['#235aa4', '#1f5197', '#194486', '#133871'], plant: ['#2c66b4', '#245aa5', '#1a4889', '#143a74'], figure: ['#eef5ff'] },
+    Rust: { ink: '#1c0b0a', haze: '#d9a58c', sky: ['#d8b69c', '#f2e2d0', '#c43a22'], sand: ['#cf7a54', '#bf6846', '#964a36', '#642e26'], concrete: ['#e6dcd2', '#cbbcb0', '#94827c', '#3c2c2c'], rock: ['#a8432c', '#943724', '#6c2620', '#471818'], plant: ['#8a8a64', '#747552', '#50523c', '#34362a'], figure: ['#1f0f10'] },
+  };
+  const NEUTRAL = { hue: 0, warmth: 0, contrast: 0, haze: 0 };
+
+  // Adjust in Oklab, where equal steps look equal. hue in degrees; the rest run -100..100.
+  function mixInk(name, adjust) {
+    const pal = PALETTES[name] || PALETTES.Bone, { hue, warmth, contrast, haze } = { ...NEUTRAL, ...adjust }, a = hue * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), k = Math.pow(2.2, contrast / 100);
+    const lin = v => (v /= 255) <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4), gam = v => 255 * clamp(v <= .0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - .055);
+    const tune = (s, inky) => {
+      const rgb = [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)); if (!hue && !warmth && !contrast) return rgb;
+      const [r, g, b] = rgb.map(lin), l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b), m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b), n = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+      let L = .2104542553 * l + .793617785 * m - .0040720468 * n, A = 1.9779984951 * l - 2.428592205 * m + .4505937099 * n, B = .0259040371 * l + .7827717662 * m - .808675766 * n;
+      [A, B] = [A * ca - B * sa, A * sa + B * ca];
+      const w = warmth / 100 * (inky ? .02 : .06) * Math.min(1, 4 * L * (1.15 - L)); A += w * .45; B += w; if (!inky) L = clamp(.7 + (L - .7) * k);
+      const x = (L + .3963377774 * A + .2158037573 * B) ** 3, y = (L - .1055613458 * A - .0638541728 * B) ** 3, z = (L - .0894841775 * A - 1.291485548 * B) ** 3;
+      return [4.0767416621 * x - 3.3077115913 * y + .2309699292 * z, -1.2684380046 * x + 2.6097574011 * y - .3413193965 * z, -.0041960863 * x - .7034186147 * y + 1.707614701 * z].map(gam);
+    };
+    const fills = new Float32Array(32 * 3), fog = new Float32Array(256), h = Math.pow(4, haze / 100) - (haze <= -100 ? .25 : 0);
+    [pal.sky, pal.sand, pal.concrete, pal.rock, pal.plant, pal.figure].forEach((c, m) => { for (let t = 0; t < 4; t++) fills.set(tune(c[Math.min(t, c.length - 1)]), (m * 4 + t) * 3); });
+    for (let i = 0; i < 256; i++) fog[i] = 1 - Math.pow(1 - i / 255, h);
+    return { fills, fog, ink: tune(pal.ink, true), haze: tune(pal.haze), line: pal.line || 1 };
+  }
+
+  const PLAIN = mixInk('Bone');
+  function paint(img, rgba, mix = PLAIN) {
+    const { fills: f, fog, ink: [ir, ig, ib], haze: [hr, hg, hb], line } = mix, p = img.px;
     for (let i = 0, o = 0; i < p.length; i += LAYERS, o += 4) {
-      const a = p[i] * 3, b = p[i + 1] * 3, m = p[i + 2] / 255, h = p[i + 3] / 255, l = p[i + 4] / 255 * (1 - h * .75), k = 1 - (1 - l) * (1 - p[i + 5] / 255);
-      let r = lut[a] + (lut[b] - lut[a]) * m, g = lut[a + 1] + (lut[b + 1] - lut[a + 1]) * m, c = lut[a + 2] + (lut[b + 2] - lut[a + 2]) * m;
-      r += (hr - r) * h; g += (hg - g) * h; c += (hb - c) * h;
-      rgba[o] = r + (ir - r) * k + .5; rgba[o + 1] = g + (ig - g) * k + .5; rgba[o + 2] = c + (ib - c) * k + .5; rgba[o + 3] = 255;
+      const a = p[i] * 3, h = fog[p[i + 3]], m = p[i + 2] / 255; let r = f[a], g = f[a + 1], b = f[a + 2], l = p[i + 4] / 255 * line * (1 - h * .75); if (l > 1) l = 1;
+      if (m) { const c = p[i + 1] * 3; r += (f[c] - r) * m; g += (f[c + 1] - g) * m; b += (f[c + 2] - b) * m; }
+      if (h) { r += (hr - r) * h; g += (hg - g) * h; b += (hb - b) * h; }
+      const k = 1 - (1 - l) * (1 - p[i + 5] / 255);
+      rgba[o] = r + (ir - r) * k + .5; rgba[o + 1] = g + (ig - g) * k + .5; rgba[o + 2] = b + (ib - b) * k + .5; rgba[o + 3] = 255;
     }
     return rgba;
   }
@@ -930,21 +1012,21 @@ const Brutalism = (() => {
   const Z = 'arch bastion bunker citadel court dam dome gate hall keep plinth pylon ramp silo slab spire stair tower vault wall'.split(' ');
   const randomSeed = () => { const p = l => l[Math.floor(Math.random() * l.length)]; return `${p(A)}-${p(Z)}-${100 + Math.floor(Math.random() * 900)}`; };
 
-  return { W, H, LAYERS, prepare, band, render, paint, randomSeed };
+  return { W, H, LAYERS, prepare, band, render, paint, mixInk, PALETTES, randomSeed };
 })();
 </script>
 
 <script>
 (() => {
-  const $ = id => document.getElementById(id);
+  const $ = id => document.getElementById(id), B = Brutalism, DIALS = ['hue', 'warmth', 'contrast', 'haze'];
   const view = $('view'), ctx = view.getContext('2d'), stage = $('stage');
-  let job = { id: 0 };
+  let job = { id: 0, strips: [] }, colour = 'Bone', ink = B.mixInk(colour);
 
   // Each core plots strips of the sheet. Every worker rebuilds the scene from the seed.
   const code = $('engine').textContent + `
     let key = '', P;
-    onmessage = e => { const { id, seed, scale, top, bottom } = e.data, k = scale + '|' + seed;
-      if (k !== key) { P = Brutalism.prepare(seed, scale); key = k; }
+    onmessage = e => { const { id, seed, scale, sky, top, bottom } = e.data, k = scale + '|' + sky + '|' + seed;
+      if (k !== key) { P = Brutalism.prepare(seed, scale, sky); key = k; }
       const px = Brutalism.band(P, top, bottom); postMessage({ id, top, px }, [px.buffer]); };`;
   const crew = [];
   try {
@@ -955,27 +1037,53 @@ const Brutalism = (() => {
   } catch { crew.length = 0; }
   function hand(w) { if (w.busy || !job.queue || !job.queue.length) return; w.busy = true; w.postMessage(job.queue.shift()); }
 
-  function done({ id, top, px }) {
-    if (id !== job.id) return; // left over from the previous seed
-    const h = px.length / Brutalism.LAYERS / view.width, data = ctx.createImageData(view.width, h);
-    Brutalism.paint({ px }, data.data); ctx.putImageData(data, 0, top);
-    const pc = Math.round(++job.finished / job.total * 100); $('status').textContent = pc < 100 ? pc + '%' : '';
+  function lay({ top, px }) { const data = ctx.createImageData(view.width, px.length / B.LAYERS / view.width); B.paint({ px }, data.data, ink); ctx.putImageData(data, 0, top); }
+  function done(strip) {
+    if (strip.id !== job.id) return; // left over from the previous seed
+    job.strips.push(strip); lay(strip);
+    const pc = Math.round(job.strips.length / job.total * 100); $('status').textContent = pc < 100 ? pc + '%' : '';
     $('save').disabled = pc < 100;
   }
 
   function draw(seed) {
-    seed = seed.trim() || Brutalism.randomSeed(); $('seed').value = seed;
-    const scale = +$('size').value, W = Brutalism.W * scale, H = Brutalism.H * scale, n = Math.min(50, H / 20), queue = [];
+    seed = seed.trim() || B.randomSeed(); $('seed').value = seed;
+    const scale = +$('size').value, sky = $('sky').value, W = B.W * scale, H = B.H * scale, n = Math.min(50, H / 20), queue = [];
     if (view.width !== W) { view.width = W; view.height = H; } else ctx.clearRect(0, 0, W, H);
-    const id = job.id + 1; for (let i = 0; i < n; i++) queue.push({ id, seed, scale, top: Math.round(i * H / n), bottom: Math.round((i + 1) * H / n) });
-    job = { id, seed, scale, queue, total: n, finished: 0 };
-    $('status').textContent = '0%'; $('save').disabled = true; fit();
-    try { history.replaceState(null, '', '#' + encodeURIComponent(seed)); } catch {}
+    const id = job.id + 1; for (let i = 0; i < n; i++) queue.push({ id, seed, scale, sky, top: Math.round(i * H / n), bottom: Math.round((i + 1) * H / n) });
+    job = { id, seed, scale, queue, total: n, strips: [] };
+    $('status').textContent = '0%'; $('save').disabled = true; fit(); note();
     if (crew.length) crew.forEach(hand);
-    else setTimeout(() => { const P = Brutalism.prepare(seed, scale); (function next() { const b = queue.shift(); if (!b || job.id !== id) return; done({ id, top: b.top, px: Brutalism.band(P, b.top, b.bottom) }); setTimeout(next); })(); });
+    else setTimeout(() => { const P = B.prepare(seed, scale, sky); (function next() { const b = queue.shift(); if (!b || job.id !== id) return; done({ id, top: b.top, px: B.band(P, b.top, b.bottom) }); setTimeout(next); })(); });
   }
 
-  // Whole view, or close view with one drawn pixel to one screen pixel (twice that on ordinary screens).
+  // Colour only repaints what is already drawn, at most once a frame.
+  let waiting = 0;
+  function recolour() {
+    ink = B.mixInk(colour, Object.fromEntries(DIALS.map(d => [d, +$(d).value])));
+    if (!waiting) waiting = requestAnimationFrame(() => { waiting = 0; job.strips.forEach(lay); });
+  }
+  function choose(name) { colour = B.PALETTES[name] ? name : 'Bone'; const r = document.querySelector(`#colours input[value="${colour}"]`); if (r) r.checked = true; }
+  for (const [name, p] of Object.entries(B.PALETTES)) {
+    const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'), t = document.createElement('b');
+    l.title = name; r.type = 'radio'; r.name = 'colour'; r.value = name; t.textContent = name; s.append(t);
+    const c = [p.sky[0], p.concrete[0], p.rock[0] === p.sky[0] ? p.ink : p.rock[0], p.concrete[3] === p.ink ? p.ink : p.concrete[3]];
+    s.style.background = `linear-gradient(90deg, ${c.map((v, i) => `${v} ${i * 25}% ${i * 25 + 25}%`).join(',')}) top / 100% 18px no-repeat, #efece4`;
+    l.append(r, s); $('colours').append(l); r.addEventListener('change', () => { colour = name; recolour(); note(); });
+  }
+
+  // The address holds the whole recipe: seed first, then anything changed from the default.
+  function note() {
+    const q = [encodeURIComponent(job.seed)]; if ($('sky').value !== 'seed') q.push('sky=' + $('sky').value); if (colour !== 'Bone') q.push('color=' + colour);
+    for (const d of DIALS) if (+$(d).value) q.push(d + '=' + $(d).value);
+    try { history.replaceState(null, '', '#' + q.join('&')); } catch {}
+  }
+  function read() {
+    const [seed, ...rest] = location.hash.slice(1).split('&'), q = Object.fromEntries(rest.map(v => v.split('=')));
+    $('sky').value = ['sun', 'moons', 'empty'].includes(q.sky) ? q.sky : 'seed'; choose(q.color); for (const d of DIALS) $(d).value = +q[d] || 0;
+    recolour(); try { return decodeURIComponent(seed); } catch { return ''; }
+  }
+
+  // Whole view, or close view with one drawn pixel to one screen pixel (one and a half on ordinary screens).
   function fit() {
     const dpr = devicePixelRatio || 1, close = stage.classList.contains('close'), W = view.width, H = view.height;
     const n = close ? (dpr > 1 ? 1 : 1.5) : Math.min((stage.clientWidth - 4) * dpr / W, (stage.clientHeight - 4) * dpr / H); view.style.boxSizing = 'content-box';
@@ -987,18 +1095,20 @@ const Brutalism = (() => {
   });
 
   function save() {
-    const name = `brutalism-${job.seed.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'seed'}-${view.width}x${view.height}.png`;
-    view.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png');
+    const tuned = DIALS.some(d => +$(d).value) ? '-tuned' : '', sky = $('sky').value === 'seed' ? '' : '-' + $('sky').value;
+    const name = `brutalism-${job.seed.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'seed'}${sky}-${colour.toLowerCase()}${tuned}-${view.width}x${view.height}.png`;
+    view.toBlob(b => { if (!b) { $('status').textContent = 'Too large to save here'; return; } const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png');
   }
-  const fromHash = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
 
   $('controls').addEventListener('submit', e => { e.preventDefault(); draw($('seed').value); });
-  $('random').addEventListener('click', () => draw(Brutalism.randomSeed()));
-  $('size').addEventListener('change', () => draw(job.seed));
+  $('random').addEventListener('click', () => draw(B.randomSeed()));
+  for (const id of ['size', 'sky']) $(id).addEventListener('change', () => draw(job.seed));
+  for (const d of DIALS) { $(d).addEventListener('input', recolour); $(d).addEventListener('change', note); }
+  $('reset').addEventListener('click', () => { for (const d of DIALS) $(d).value = 0; recolour(); note(); });
   $('save').addEventListener('click', save);
   addEventListener('resize', fit);
-  addEventListener('hashchange', () => { const s = fromHash(); if (s && s !== job.seed) draw(s); });
-  draw(fromHash());
+  addEventListener('hashchange', () => draw(read()));
+  draw(read());
 })();
 </script>
 </body>
