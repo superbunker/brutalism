@@ -75,7 +75,7 @@
   <div id="scene" class="row">
     <label class="box" title="Building"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 14.5h13M3 14V6h4v8M7 14V2h6v12M9.5 5h1M9.5 8h1M9.5 11h1"/></svg><select id="building" aria-label="Building"><option value="seed">Any</option></select></label>
     <label class="box" title="Sky"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 12.5h13M4 12a4 4 0 0 1 8 0M8 3v2M2.5 6l1.5 1.3M13.5 6 12 7.3"/></svg><select id="sky" aria-label="Sky"><option value="seed">Any</option><option value="sun">Sun</option><option value="moons">Moons</option><option value="empty">Empty</option></select></label>
-    <label class="box" title="Size: Preview 1920 x 1200, Full 3840 x 2400, Poster 7680 x 4800"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 2.5h3.5V6M6 13.5H2.5V10M13 3 9 7M3 13l4-4"/></svg><select id="size" aria-label="Size"><option value="3">Preview</option><option value="6" selected>Full</option><option value="12">Poster</option></select></label>
+    <label class="box" title="Size: Preview 1920 x 1200, Full 3840 x 2400, Poster 7680 x 4800"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 2.5h3.5V6M6 13.5H2.5V10M13 3 9 7M3 13l4-4"/></svg><select id="size" aria-label="Size"><option value="3" selected>Preview</option><option value="6">Full</option><option value="12">Poster</option></select></label>
     <button type="button" id="save" title="Download PNG" aria-label="Download PNG"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg></button>
   </div>
   <div id="colours" class="row" role="radiogroup" aria-label="Palette"></div>
@@ -1501,7 +1501,7 @@ const Brutalism = (() => {
   // Whole view, or close view with one drawn pixel to one screen pixel (one and a half on ordinary screens).
   function fit() {
     const dpr = devicePixelRatio || 1, close = stage.classList.contains('close'), W = view.width, H = view.height;
-    const n = close ? (dpr > 1 ? 1 : 1.5) : Math.min((stage.clientWidth - 4) * dpr / W, (stage.clientHeight - 4) * dpr / H); view.style.boxSizing = 'content-box';
+    const whole = Math.min((stage.clientWidth - 4) * dpr / W, (stage.clientHeight - 4) * dpr / H), n = close ? Math.max(whole * 2, dpr > 1 ? 1 : 1.5) : whole; // closer is always at least twice the size view.style.boxSizing = 'content-box';
     view.style.width = W * n / dpr + 'px'; view.style.height = H * n / dpr + 'px';
   }
   view.addEventListener('click', e => {
