@@ -5,73 +5,80 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>brutalism</title>
 <style>
+  :root { --ink: #1d1b19; --paper: #efece4; --mark: #b4502a; --h: 28px; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
-  body { background: #d9d5cb; color: #1d1b19; font: 14px/1.3 ui-monospace, Menlo, Consolas, monospace;
-         display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
-  #stage { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
-  canvas { border: 2px solid #1d1b19; background: #fff; display: block; }
+  body { background: #d9d5cb; color: var(--ink); font: 12px/1 ui-monospace, Menlo, Consolas, monospace; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
+  #stage { flex: 1; min-height: 180px; width: 100%; display: flex; align-items: center; justify-content: center; }
+  canvas { border: 1.5px solid var(--ink); background: #fff; display: block; cursor: zoom-in; }
   #stage.close { display: block; overflow: auto; }
-  #stage.close canvas { cursor: zoom-out; } canvas { cursor: zoom-in; }
+  #stage.close canvas { cursor: zoom-out; }
+
+  /* Four groups: two by two, or one column when there is no room. */
+  #panel { position: relative; width: 100%; max-width: 940px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px; }
+  @media (max-width: 860px) { #panel { grid-template-columns: minmax(0, 480px); justify-content: center; } }
+  .row { display: grid; gap: 6px; min-width: 0; align-items: center; }
+  #controls { grid-template-columns: 1fr var(--h) auto var(--h); }
+  #scene { grid-template-columns: 1.4fr 1fr 1.1fr var(--h); }
+  #colours { grid-template-columns: repeat(9, 1fr); }
+  #dials { grid-template-columns: repeat(4, 1fr) var(--h); column-gap: 10px; }
+
+  svg { width: 16px; height: 16px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; pointer-events: none; }
+  .solid { fill: currentColor; stroke: none; }
+  input, button, select { font: inherit; color: inherit; margin: 0; border-radius: 0; }
+  button, .box { height: var(--h); border: 1.5px solid var(--ink); background: var(--paper); display: flex; align-items: center; justify-content: center; padding: 0; min-width: 0; cursor: pointer; }
+  button:hover, .box:hover { background: #fff; }
+  button:active { background: var(--ink); color: #fff; }
+  button:disabled { opacity: .35; cursor: default; background: var(--paper); color: inherit; }
+  #random { padding: 0 12px; }
+  .box { gap: 6px; padding-left: 7px; position: relative; }
+  .box select { appearance: none; -webkit-appearance: none; border: 0; background: none; flex: 1; min-width: 0; height: 100%; padding: 0 16px 0 0; text-overflow: ellipsis; cursor: pointer; outline: 0; }
+  .box::after { content: ''; position: absolute; right: 7px; top: 50%; width: 5px; height: 5px; border: solid var(--ink); border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+  #name { background: #fff; padding: 0; cursor: text; }
+  #name::after { content: none; }
+  #seed { flex: 1; min-width: 0; height: 100%; border: 0; background: none; padding: 0 8px; outline: 0; text-overflow: ellipsis; }
+  #go { height: 100%; width: var(--h); border: 0; background: none; } #go[hidden] { display: none; }
+  .tick input, #colours input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .tick span { width: var(--h); height: var(--h); border: 1.5px solid var(--ink); background: var(--paper); display: grid; place-items: center; cursor: pointer; }
+  .tick input:checked + span { background: var(--ink); color: #fff; }
+  #colours label { min-width: 0; position: relative; } #colours span { display: block; height: var(--h); border: 1.5px solid var(--ink); cursor: pointer; }
+  #colours input:checked + span { outline: 2px solid var(--mark); outline-offset: 1px; }
+  .dial { display: flex; align-items: center; gap: 6px; min-width: 0; height: var(--h); }
+  .dial input { appearance: none; -webkit-appearance: none; flex: 1; width: 0; min-width: 0; height: 100%; background: linear-gradient(var(--ink), var(--ink)) center / 100% 1.5px no-repeat; cursor: pointer; }
+  .dial input::-webkit-slider-thumb { -webkit-appearance: none; width: 8px; height: 16px; background: var(--ink); border: 0; border-radius: 0; }
+  .dial input::-moz-range-thumb { width: 8px; height: 16px; background: var(--ink); border: 0; border-radius: 0; }
+  .dial input::-moz-range-track { background: none; }
+  :focus-visible, .box:focus-within, .tick input:focus-visible + span, #colours input:focus-visible + span { outline: 2px solid var(--mark); outline-offset: 1px; }
+  #bar { position: absolute; top: -7px; left: 0; right: 0; height: 2px; } #bar i { display: block; height: 100%; width: 0; background: var(--mark); } #bar.idle i { visibility: hidden; }
   #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  #bar { width: min(640px, 80%); height: 4px; margin: -4px 0; } #bar i { display: block; height: 100%; width: 0; background: #b4502a; } #bar.idle i { visibility: hidden; }
-  .tick { display: flex; align-items: center; gap: 6px; } .tick input { width: 18px; height: 18px; accent-color: #1d1b19; }
-  button:disabled { opacity: .45; cursor: default; }
-  button:disabled:hover { background: #efece4; }
-  form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
-  input, button, select { font: inherit; color: inherit; height: 36px; padding: 0 12px; border: 2px solid #1d1b19; border-radius: 0; }
-  input { background: #fff; width: 230px; }
-  button, select { background: #efece4; cursor: pointer; }
-  button:hover { background: #fff; }
-  button:active { background: #1d1b19; color: #fff; }
-  #paint { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: center; }
-  #paint label { display: flex; align-items: center; gap: 6px; }
-  #paint input[type=range] { width: 96px; height: 24px; padding: 0; border: 0; background: none; accent-color: #1d1b19; }
-  #colours { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
-  #colours input { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; }
-  #colours span { display: block; width: 76px; height: 40px; border: 2px solid #1d1b19; cursor: pointer; text-align: center; padding-top: 19px; font-size: 12px; }
-  #colours b { font-weight: normal; }
-  #colours input:checked + span { outline: 3px solid #b4502a; }
-  #colours input:focus-visible + span { outline: 3px dashed #b4502a; }
-  :focus-visible { outline: 2px solid #b4502a; outline-offset: 2px; }
+  @media (pointer: coarse) { :root { --h: 38px; } input, select { font-size: 16px; } }
 </style>
 </head>
 <body>
 <div id="stage"><canvas id="view" width="640" height="400" title="Click to look closer" role="img" aria-label="Generated desert architecture"></canvas></div>
-<div id="bar" aria-hidden="true"><i></i></div>
-<form id="controls">
-  <label for="seed">Seed</label>
-  <input id="seed" autocomplete="off" spellcheck="false" maxlength="80">
-  <button type="submit">Draw</button>
-  <button type="button" id="back" title="Previous seed (left arrow)" disabled>Back</button>
-  <button type="button" id="random" title="Right arrow">New random seed</button>
-  <label class="tick"><input type="checkbox" id="numbers"> Numbers</label>
-  <label for="size">Size</label>
-  <select id="size">
-    <option value="3">Preview (1920 x 1200)</option>
-    <option value="6" selected>Full (3840 x 2400)</option>
-    <option value="12">Poster (7680 x 4800)</option>
-  </select>
-  <label for="building">Building</label>
-  <select id="building"><option value="seed">From seed</option></select>
-  <label for="sky">Sky</label>
-  <select id="sky">
-    <option value="seed">From seed</option>
-    <option value="sun">Sun</option>
-    <option value="moons">Moons</option>
-    <option value="empty">Empty</option>
-  </select>
-  <label class="tick"><input type="checkbox" id="title" checked> Footer</label>
-  <button type="button" id="save">Download PNG</button>
+<div id="panel">
+  <div id="bar" class="idle" aria-hidden="true"><i></i></div>
+  <form id="controls" class="row">
+    <div id="name" class="box"><input id="seed" autocomplete="off" spellcheck="false" maxlength="80" aria-label="Seed"><button id="go" title="Draw this seed" aria-label="Draw this seed" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 3v6H4M7 6 4 9l3 3"/></svg></button></div>
+    <button type="button" id="back" title="Back (left arrow)" aria-label="Back" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3M7 4 3 8l4 4"/></svg></button>
+    <button type="button" id="random" title="New seed (right arrow)">New</button>
+    <button type="button" id="save" title="Download PNG" aria-label="Download PNG"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg></button>
+  </form>
+  <div id="scene" class="row">
+    <label class="box" title="Building"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 14.5h13M3 14V6h4v8M7 14V2h6v12M9.5 5h1M9.5 8h1M9.5 11h1"/></svg><select id="building" aria-label="Building"><option value="seed">Any</option></select></label>
+    <label class="box" title="Sky"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 12.5h13M4 12a4 4 0 0 1 8 0M8 3v2M2.5 6l1.5 1.3M13.5 6 12 7.3"/></svg><select id="sky" aria-label="Sky"><option value="seed">Any</option><option value="sun">Sun</option><option value="moons">Moons</option><option value="empty">Empty</option></select></label>
+    <label class="box" title="Size: Preview 1920 x 1200, Full 3840 x 2400, Poster 7680 x 4800"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 2.5h3.5V6M6 13.5H2.5V10M13 3 9 7M3 13l4-4"/></svg><select id="size" aria-label="Size"><option value="3">Preview</option><option value="6" selected>Full</option><option value="12">Poster</option></select></label>
+    <label class="tick" title="Footer"><input type="checkbox" id="title" aria-label="Footer" checked><span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5h12v11H2z"/><path class="solid" d="M2 10h12v3.5H2z"/></svg></span></label>
+  </div>
+  <div id="colours" class="row" role="radiogroup" aria-label="Palette"></div>
+  <div id="dials" class="row">
+    <label class="dial" title="Hue"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.5" r="3.5"/><circle cx="5.5" cy="10" r="3.5"/><circle cx="10.5" cy="10" r="3.5"/></svg><input type="range" id="hue" min="-180" max="180" value="0" aria-label="Hue"></label>
+    <label class="dial" title="Warmth"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9V3a1.5 1.5 0 0 1 3 0v6a3 3 0 1 1-3 0z"/><path d="M8 6v5"/></svg><input type="range" id="warmth" min="-100" max="100" value="0" aria-label="Warmth"></label>
+    <label class="dial" title="Contrast"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path class="solid" d="M8 2.5a5.5 5.5 0 0 1 0 11z"/></svg><input type="range" id="contrast" min="-100" max="100" value="0" aria-label="Contrast"></label>
+    <label class="dial" title="Haze"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5c2-1.5 4 1.5 6 0s4 1.5 6 0M2 8c2-1.5 4 1.5 6 0s4 1.5 6 0M2 11.5c2-1.5 4 1.5 6 0s4 1.5 6 0"/></svg><input type="range" id="haze" min="-100" max="100" value="0" aria-label="Haze"></label>
+    <button type="button" id="reset" title="Reset sliders" aria-label="Reset sliders"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 5.5A5.3 5.3 0 1 1 2.7 9M3 2v4h4"/></svg></button>
+  </div>
   <span id="status" role="status"></span>
-</form>
-<div id="paint">
-  <div id="colours" role="radiogroup" aria-label="Color preset"></div>
-  <label>Hue <input type="range" id="hue" min="-180" max="180" value="0"></label>
-  <label>Warmth <input type="range" id="warmth" min="-100" max="100" value="0"></label>
-  <label>Contrast <input type="range" id="contrast" min="-100" max="100" value="0"></label>
-  <label>Haze <input type="range" id="haze" min="-100" max="100" value="0"></label>
-  <button type="button" id="reset">Reset</button>
 </div>
 
 <!-- ENGINE: no DOM in here. tools/sheet.mjs and test/test.mjs run this same block in Node. -->
@@ -1348,11 +1355,11 @@ const Brutalism = (() => {
     who: 'viceroy beekeeper cartographer understudy somnambulist archivist ferryman geologist oracle locksmith admiral choirmaster stenographer astronomer widow janitor heretic falconer surveyor ventriloquist'.split(' '),
     verb: 'eats dreams-of forgets remembers borrows outlives apologizes-to swallows rehearses inherits misplaces counts'.split(' '),
   };
-  function randomSeed(numbered) {
+  function randomSeed() {
     const p = k => words[k][Math.floor(Math.random() * words[k].length)].replace(/-/g, ' '), an = v => (/^[aeiou]/.test(v) ? 'an ' : 'a ') + v, forms = [
       () => `${p('adj')} ${p('place')}`, () => `${p('adj')} ${p('place')}`, () => `the ${p('who')}'s ${p('place')}`, () => `${p('place')} of ${p('stuff')}`, () => `${p('adj')} ${p('place')} of ${p('stuff')}`, () => `${an(p('place'))} for ${p('stuff')}`,
       () => `the ${p('place')} ${p('verb')} ${p('stuff')}`, () => `${p('stuff')} under the ${p('place')}`, () => `the ${p('adj')} ${p('who')}`, () => { const a = p('stuff'); let b = a; while (b === a) b = p('stuff'); return `${a} and ${b}`; }, () => `no ${p('stuff')} in the ${p('place')}`, () => `${an(p('who'))} made of ${p('stuff')}`, () => `last ${p('place')} before the ${p('stuff')}`];
-    return forms[Math.floor(Math.random() * forms.length)]() + (numbered ? ' ' + Math.floor(2 + Math.random() * 998) : '');
+    return forms[Math.floor(Math.random() * forms.length)]() + (Math.random() < .1 ? ' ' + Math.floor(2 + Math.random() * 998) : '');
   }
 
   return { W, H, LAYERS, compose, prepare, band, render, paint, mixInk, PALETTES, kinds: Object.keys(heroes), randomSeed };
@@ -1399,7 +1406,7 @@ const Brutalism = (() => {
 
   const trail = [];
   function draw(seed, back) {
-    seed = seed.trim() || B.randomSeed($('numbers').checked); $('seed').value = seed;
+    seed = seed.trim() || B.randomSeed(); $('seed').value = seed; $('go').hidden = true;
     if (!back && job.seed && job.seed !== seed) trail.push(job.seed); $('back').disabled = !trail.length;
     const scale = +$('size').value, sky = $('sky').value, building = $('building').value, W = B.W * scale, H = B.H * scale, n = Math.min(50, H / 20), queue = [];
     view.width = W; view.height = H + strip();
@@ -1418,10 +1425,10 @@ const Brutalism = (() => {
   }
   function choose(name) { colour = B.PALETTES[name] ? name : 'Bone'; const r = document.querySelector(`#colours input[value="${colour}"]`); if (r) r.checked = true; }
   for (const [name, p] of Object.entries(B.PALETTES)) {
-    const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'), t = document.createElement('b');
-    l.title = name; r.type = 'radio'; r.name = 'colour'; r.value = name; t.textContent = name; s.append(t);
+    const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span');
+    l.title = name; r.type = 'radio'; r.name = 'colour'; r.value = name; r.setAttribute('aria-label', name);
     const c = [p.sky[0], p.concrete[0], p.rock[0] === p.sky[0] ? p.ink : p.rock[0], p.concrete[3] === p.ink ? p.ink : p.concrete[3]];
-    s.style.background = `linear-gradient(90deg, ${c.map((v, i) => `${v} ${i * 25}% ${i * 25 + 25}%`).join(',')}) top / 100% 18px no-repeat, #efece4`;
+    s.style.background = `linear-gradient(90deg, ${c.map((v, i) => `${v} ${i * 25}% ${i * 25 + 25}%`).join(',')})`;
     l.append(r, s); $('colours').append(l); r.addEventListener('change', () => { colour = name; recolour(); note(); });
   }
 
@@ -1457,11 +1464,12 @@ const Brutalism = (() => {
     view.toBlob(b => { if (!b) { $('status').textContent = 'Too large to save here'; return; } const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/png');
   }
 
+  $('seed').addEventListener('input', () => { $('go').hidden = $('seed').value.trim() === job.seed; });
   $('controls').addEventListener('submit', e => { e.preventDefault(); draw($('seed').value); });
-  $('random').addEventListener('click', () => draw(B.randomSeed($('numbers').checked)));
+  $('random').addEventListener('click', () => draw(B.randomSeed()));
   $('back').addEventListener('click', () => { if (trail.length) draw(trail.pop(), true); });
   $('title').addEventListener('change', () => { view.height = view.width * B.H / B.W + strip(); fit(); job.strips.forEach(lay); plate(); note(); });
-  addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === 'ArrowRight') { e.preventDefault(); draw(B.randomSeed($('numbers').checked)); } if (e.key === 'ArrowLeft') { e.preventDefault(); $('back').click(); } });
+  addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === 'ArrowRight') { e.preventDefault(); draw(B.randomSeed()); } if (e.key === 'ArrowLeft') { e.preventDefault(); $('back').click(); } });
   for (const id of ['size', 'sky', 'building']) $(id).addEventListener('change', () => draw(job.seed));
   for (const d of DIALS) { $(d).addEventListener('input', recolour); $(d).addEventListener('change', note); }
   $('reset').addEventListener('click', () => { for (const d of DIALS) $(d).value = 0; recolour(); note(); });

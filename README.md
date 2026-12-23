@@ -7,7 +7,6 @@ The rule of composition: the building, the land, and at most one other idea. The
 Open `index.html`. There is nothing to install.
 
 - **Seed**: any text. The same seed always gives the same picture, until the generator itself changes.
-- **Numbers**: adds a number to the end of new random seeds.
 - **Size**: Preview, Full (3840 x 2400) or Poster (7680 x 4800). Same scene, drawn natively at each size.
 - **Sky**: the seed decides, or ask for a sun, moons or nothing. The sun is on the side the light comes from.
 - **Building**: the seed decides, or pick one of the fourteen main buildings.
