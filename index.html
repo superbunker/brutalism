@@ -92,7 +92,7 @@ const Brutalism = (() => {
   // does not reshuffle the massing of a seed.
   function stream(seed, name) {
     let h = 1779033703;
-    const s = String(seed) + '\u0000' + name;
+    const s = String(seed).toLowerCase() + '\u0000' + name; // capitals make no difference
     for (let i = 0; i < s.length; i++) { h = Math.imul(h ^ s.charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; }
     const next = () => { h = Math.imul(h ^ h >>> 16, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); return (h ^= h >>> 16) >>> 0; };
     let a = next(), b = next(), c = next(), d = next();
@@ -938,7 +938,7 @@ const Brutalism = (() => {
     // Sun: from one side, usually over the viewer's shoulder.
     const u = stream(seed, 'sun'), suns = [];
     for (let i = 0; i < 5; i++) { const az = u.sign() * u.r(.55, 1.25), back = u.yes(.12) ? 1 : -1, el = u.r(.38, .78); suns.push([Math.sin(az) * Math.cos(el), Math.sin(el), back * Math.cos(az) * Math.cos(el)]); }
-    return { mesh: m, land, kind, F, HY, eye, D, y0, suns, formal, accent, law: m.law, road: road.length };
+    return { mesh: m, land, kind, F, HY, eye, D, y0, suns, formal, accent, high, yaw, law: m.law, road: road.length };
   }
 
   // ---------------------------------------------------------------- tracing
@@ -1314,6 +1314,13 @@ const Brutalism = (() => {
     Rust: { ink: '#1c0b0a', paint: ['#3f8f88', '#357c78', '#28595a', '#1b3d40'], haze: '#d9a58c', sky: ['#d8b69c', '#f2e2d0', '#c43a22'], sand: ['#cf7a54', '#bf6846', '#964a36', '#642e26'], concrete: ['#e6dcd2', '#cbbcb0', '#94827c', '#3c2c2c'], rock: ['#a8432c', '#943724', '#6c2620', '#471818'], plant: ['#8a8a64', '#747552', '#50523c', '#34362a'], figure: ['#1f0f10'] },
   };
   PALETTES.Airless = { ink: '#050505', paint: ['#d8432f', '#b83a2a', '#7e2a20', '#4a1b16'], haze: '#8d8d90', clear: true, sky: ['#0b0b0e', '#c9ccd0', '#fffdf4'], sand: ['#e9e8e4', '#d2d1cd', '#77777a', '#46464a'], concrete: ['#ffffff', '#dddddc', '#6d6d72', '#17171a'], rock: ['#bdbcb9', '#9f9e9c', '#555558', '#2c2c30'], plant: ['#a9a9a6', '#8c8c8a', '#4c4c4e', '#2a2a2c'], figure: ['#d8432f'], glow: ['#fff1c4', '#e8c67a'] };
+  // Figures for the footer, all read from the scene itself. The key is in the README.
+  const LANDS = ['mesa', 'range', 'granite', 'spires', 'canyon', 'dunes', 'pan'], ACCENTS = ['none', 'outlier', 'googie', 'oddity', 'shards', 'poles', 'monoliths', 'near', 'monument'];
+  function figures(seed, P) {
+    const deg = v => v * 180 / Math.PI, r = stream(seed, 'mark'), hex = () => Math.floor(r.f() * 65536).toString(16).toUpperCase().padStart(4, '0'), [x, y, z] = P.sun, moons = P.discs.filter(d => d[3] === 1).length;
+    return { mark: hex() + hex(), pieces: P.count, kind: Object.keys(heroes).indexOf(P.kind) + 1, land: LANDS.indexOf(P.land.kind) + 1, accent: ACCENTS.indexOf(P.accent), az: deg(Math.atan2(x, -z)), el: deg(Math.asin(y)), sky: P.discs.length ? moons || 'S' : 0,
+      range: P.D, eye: P.eye, lens: P.F / P.scale / W, high: P.high, batter: P.law.batter, pitch: P.law.pitch, turn: deg(P.yaw) };
+  }
   const NEUTRAL = { hue: 0, warmth: 0, contrast: 0, haze: 0 };
 
   // Adjust in Oklab, where equal steps look equal. hue in degrees; the rest run -100..100.
@@ -1362,7 +1369,7 @@ const Brutalism = (() => {
     return forms[Math.floor(Math.random() * forms.length)]() + (Math.random() < .1 ? ' ' + Math.floor(2 + Math.random() * 998) : '');
   }
 
-  return { W, H, LAYERS, compose, prepare, band, render, paint, mixInk, PALETTES, kinds: Object.keys(heroes), randomSeed };
+  return { W, H, LAYERS, compose, prepare, band, render, paint, mixInk, PALETTES, figures, kinds: Object.keys(heroes), randomSeed };
 })();
 </script>
 
@@ -1377,7 +1384,7 @@ const Brutalism = (() => {
     let key = '', P;
     onmessage = e => { const { id, seed, scale, sky, building, top, bottom } = e.data, k = scale + '|' + sky + '|' + building + '|' + seed;
       if (k !== key) { P = Brutalism.prepare(seed, scale, sky, building); key = k; }
-      const px = Brutalism.band(P, top, bottom); postMessage({ id, top, px }, [px.buffer]); };`;
+      const px = Brutalism.band(P, top, bottom); postMessage({ id, top, px, fig: Brutalism.figures(seed, P) }, [px.buffer]); };`;
   const crew = [];
   try {
     const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
@@ -1395,13 +1402,22 @@ const Brutalism = (() => {
     $('save').disabled = pc < 100;
   }
 
-  // The footer: a strip of paper under the drawing, with the seed on it.
-  const strip = () => $('title').checked ? Math.round(view.width * .036) : 0;
+  // The footer: a strip of paper under the drawing. If you have to ask, it is in the README.
+  const strip = () => $('title').checked ? Math.round(view.width * .046) : 0;
   function plate() {
     const h = strip(); if (!h || !job.strips.length) return;
-    const W = view.width, y = view.height - h, u = h / 100, css = v => `rgb(${v.map(Math.round).join(',')})`;
-    ctx.fillStyle = css([...ink.fills.slice(24, 27)]); ctx.fillRect(0, y, W, h); ctx.fillStyle = css(ink.ink); ctx.fillRect(0, y, W, 3.6 * u);
-    ctx.font = `500 ${40 * u}px Futura, "Century Gothic", "Avenir Next", "Trebuchet MS", sans-serif`; ctx.letterSpacing = 5 * u + 'px'; ctx.textBaseline = 'middle'; ctx.fillText(job.seed, 44 * u, y + 54 * u, W - 88 * u);
+    const W = view.width, y = view.height - h, u = h / 100, f = job.strips[0].fig, css = v => `rgb(${v.map(Math.round).join(',')})`, face = px => `500 ${px * u}px Futura, "Century Gothic", "Avenir Next", "Trebuchet MS", sans-serif`;
+    const put = (t, x, dy, px, gap) => { ctx.font = face(px); ctx.letterSpacing = gap * u + 'px'; ctx.fillText(t, x, y + dy * u); }, wide = (t, px, gap) => { ctx.font = face(px); ctx.letterSpacing = gap * u + 'px'; return ctx.measureText(t).width; };
+    const pad = (v, n) => String(Math.round(Math.abs(v))).padStart(n, '0'), sign = (v, n) => (Math.round(v) < 0 ? '\u2212' : '+') + pad(v, n), set = id => job[id] !== 'seed' ? '*' : '';
+    ctx.fillStyle = css([...ink.fills.slice(24, 27)]); ctx.fillRect(0, y, W, h); ctx.fillStyle = css(ink.ink); ctx.fillRect(0, y, W, 3 * u); ctx.textBaseline = 'alphabetic';
+    const cells = [
+      ['TYP', `${pad(f.kind, 2)}${set('building')}.${f.land}.${f.accent}`], ['SOL', `${sign(f.az, 3)} ${pad(f.el, 2)} ${f.sky}${set('sky')}`], ['OBS', `${pad(f.range, 4)} ${pad(f.eye, 3)} ${f.lens.toFixed(2)}`],
+      ['GAB', `${pad(f.high, 3)} ${f.batter.toFixed(2)} ${pad(f.pitch, 2)} ${sign(f.turn, 2)}`], ['\u0394', `${Object.keys(B.PALETTES).indexOf(colour) + 1} ${DIALS.map(d => sign(+$(d).value, d === 'hue' ? 3 : 2)).join(' ')}`]];
+    let x = W - 34 * u;
+    for (const [k, v] of cells.reverse()) { x -= Math.max(wide(v, 21, 1.5), 60 * u) + 40 * u; ctx.fillRect(x, y + 16 * u, 1.5 * u, h - 32 * u); put(k, x + 20 * u, 39, 14, 3); put(v, x + 20 * u, 71, 21, 1.5); }
+    const name = job.seed.toUpperCase(), room = x - 64 * u, full = wide(name, 39, 7), k = Math.max(.5, Math.min(1, room / full));
+    ctx.font = face(39 * k); ctx.letterSpacing = 7 * k * u + 'px'; ctx.fillText(name, 34 * u, y + 54 * u, room);
+    put(`${f.mark.slice(0, 4)}\u2013${f.mark.slice(4)}   ${pad(f.pieces, 6)}`, 35 * u, 84, 18, 4);
   }
 
   const trail = [];
@@ -1411,10 +1427,10 @@ const Brutalism = (() => {
     const scale = +$('size').value, sky = $('sky').value, building = $('building').value, W = B.W * scale, H = B.H * scale, n = Math.min(50, H / 20), queue = [];
     view.width = W; view.height = H + strip();
     const id = job.id + 1; for (let i = 0; i < n; i++) queue.push({ id, seed, scale, sky, building, top: Math.round(i * H / n), bottom: Math.round((i + 1) * H / n) });
-    job = { id, seed, scale, queue, total: n, strips: [] };
+    job = { id, seed, scale, sky, building, queue, total: n, strips: [] };
     $('status').textContent = '0%'; $('bar').className = ''; $('bar').firstChild.style.width = 0; $('save').disabled = true; fit(); note();
     if (crew.length) crew.forEach(hand);
-    else setTimeout(() => { const P = B.prepare(seed, scale, sky, building); (function next() { const b = queue.shift(); if (!b || job.id !== id) return; done({ id, top: b.top, px: B.band(P, b.top, b.bottom) }); setTimeout(next); })(); });
+    else setTimeout(() => { const P = B.prepare(seed, scale, sky, building); (function next() { const b = queue.shift(); if (!b || job.id !== id) return; done({ id, top: b.top, px: B.band(P, b.top, b.bottom), fig: B.figures(seed, P) }); setTimeout(next); })(); });
   }
 
   // Colour only repaints what is already drawn, at most once a frame.

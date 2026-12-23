@@ -27,6 +27,9 @@ for (const k of B.kinds) { const p = B.render('kind', .5, 'seed', k); assert.equ
 
 { const seen = new Set(); for (let i = 0; i < 400; i++) { const v = B.randomSeed(); assert(v.length > 5 && v.length < 60 && !/undefined|-/.test(v), v); seen.add(v); } assert(seen.size > 370, 'names repeat too often'); }
 
+assert(same(B.render('Dune Seven', .5), B.render('DUNE SEVEN', .5)), 'capitals make no difference');
+for (const v of ['salt', 'an embassy for salt', '7']) { const f = B.figures(v, B.prepare(v, .5)); assert(/^[0-9A-F]{8}$/.test(f.mark) && f.kind > 0 && f.land > 0 && f.accent >= 0, v); for (const k of ['az', 'el', 'range', 'eye', 'lens', 'high', 'batter', 'pitch', 'turn', 'pieces']) assert(Number.isFinite(f[k]), v + ' ' + k); }
+
 const lands = {};
 const count = Number(process.argv[2] || 40), kinds = new Set(); let slowest = 0;
 for (let i = 0; i < count; i++) {
