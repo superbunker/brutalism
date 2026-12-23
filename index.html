@@ -18,7 +18,7 @@
   #panel { position: relative; width: 100%; max-width: 940px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px; }
   @media (max-width: 860px) { #panel { grid-template-columns: minmax(0, 480px); justify-content: center; } }
   .row { display: grid; gap: 6px; min-width: 0; align-items: center; }
-  #controls { grid-template-columns: 1fr var(--h) auto var(--h); }
+  #controls { grid-template-columns: var(--h) 1fr auto var(--h); }
   #scene { grid-template-columns: 1.4fr 1fr 1.1fr var(--h); }
   #colours { grid-template-columns: repeat(9, 1fr); }
   #dials { grid-template-columns: repeat(4, 1fr) var(--h); column-gap: 10px; }
@@ -59,16 +59,16 @@
 <div id="panel">
   <div id="bar" class="idle" aria-hidden="true"><i></i></div>
   <form id="controls" class="row">
-    <div id="name" class="box"><input id="seed" autocomplete="off" spellcheck="false" maxlength="80" aria-label="Seed"><button id="go" title="Draw this seed" aria-label="Draw this seed" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 3v6H4M7 6 4 9l3 3"/></svg></button></div>
     <button type="button" id="back" title="Back (left arrow)" aria-label="Back" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3M7 4 3 8l4 4"/></svg></button>
+    <div id="name" class="box"><input id="seed" autocomplete="off" spellcheck="false" maxlength="80" aria-label="Seed"><button id="go" title="Draw this seed" aria-label="Draw this seed" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 3v6H4M7 6 4 9l3 3"/></svg></button></div>
     <button type="button" id="random" title="New seed (right arrow)">New</button>
-    <button type="button" id="save" title="Download PNG" aria-label="Download PNG"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg></button>
+    <label class="tick" title="Footer"><input type="checkbox" id="title" aria-label="Footer" checked><span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5h12v11H2z"/><path class="solid" d="M2 10h12v3.5H2z"/></svg></span></label>
   </form>
   <div id="scene" class="row">
     <label class="box" title="Building"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 14.5h13M3 14V6h4v8M7 14V2h6v12M9.5 5h1M9.5 8h1M9.5 11h1"/></svg><select id="building" aria-label="Building"><option value="seed">Any</option></select></label>
     <label class="box" title="Sky"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 12.5h13M4 12a4 4 0 0 1 8 0M8 3v2M2.5 6l1.5 1.3M13.5 6 12 7.3"/></svg><select id="sky" aria-label="Sky"><option value="seed">Any</option><option value="sun">Sun</option><option value="moons">Moons</option><option value="empty">Empty</option></select></label>
     <label class="box" title="Size: Preview 1920 x 1200, Full 3840 x 2400, Poster 7680 x 4800"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 2.5h3.5V6M6 13.5H2.5V10M13 3 9 7M3 13l4-4"/></svg><select id="size" aria-label="Size"><option value="3">Preview</option><option value="6" selected>Full</option><option value="12">Poster</option></select></label>
-    <label class="tick" title="Footer"><input type="checkbox" id="title" aria-label="Footer" checked><span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5h12v11H2z"/><path class="solid" d="M2 10h12v3.5H2z"/></svg></span></label>
+    <button type="button" id="save" title="Download PNG" aria-label="Download PNG"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg></button>
   </div>
   <div id="colours" class="row" role="radiogroup" aria-label="Palette"></div>
   <div id="dials" class="row">
