@@ -26,6 +26,7 @@ for (const name of Object.keys(B.PALETTES)) for (const v of [-100, 0, 100]) {
 for (const k of B.kinds) { const p = B.render('kind', .5, 'seed', k); assert.equal(p.kind, k); let n = 0; for (let i = 0; i < p.px.length; i += B.LAYERS) if (p.px[i] >> 2 === 2) n++; assert(n > 1500, k + ' is missing'); }
 
 { const seen = new Set(); let digits = 0; const N = 20000; for (let i = 0; i < N; i++) { const v = B.randomSeed(); assert(v.length > 4 && v.length < 44 && !/undefined|_|^(a|an|the) /.test(v), v); seen.add(v); if (/\d/.test(v)) digits++; }
+  for (const v of seen) assert(/^[a-z0-9]+( [a-z0-9]+)*$/i.test(v), 'symbol in name: ' + v);
   assert(seen.size > N * .94, 'names repeat: ' + seen.size); assert(digits > N * .08 && digits < N * .12, 'numbers: ' + digits); }
 
 assert(same(B.render('Dune Seven', .5), B.render('DUNE SEVEN', .5)), 'capitals make no difference');
