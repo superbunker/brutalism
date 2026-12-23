@@ -22,8 +22,10 @@ for (const name of Object.keys(B.PALETTES)) for (const v of [-100, 0, 100]) {
   const m = B.mixInk(name, { hue: v, warmth: v, contrast: v, haze: v }); assert([...m.fills, ...m.fog, ...m.ink, ...m.haze].every(x => x >= -.01 && x <= 255.01), name + ' ' + v);
 }
 
-// Every kind of building can be asked for, and gets a caption.
-for (const k of B.kinds) { const p = B.render('kind', .5, 'seed', k), c = B.caption('kind', p.kind, p.land); assert.equal(p.kind, k); assert(c.title && c.place && c.date && c.sheet); let n = 0; for (let i = 0; i < p.px.length; i += B.LAYERS) if (p.px[i] >> 2 === 2) n++; assert(n > 1500, k + ' is missing'); }
+// Every kind of building can be asked for, and gets built.
+for (const k of B.kinds) { const p = B.render('kind', .5, 'seed', k); assert.equal(p.kind, k); let n = 0; for (let i = 0; i < p.px.length; i += B.LAYERS) if (p.px[i] >> 2 === 2) n++; assert(n > 1500, k + ' is missing'); }
+
+{ const seen = new Set(); for (let i = 0; i < 400; i++) { const v = B.randomSeed(); assert(v.length > 5 && v.length < 60 && !/undefined|-/.test(v), v); seen.add(v); } assert(seen.size > 370, 'names repeat too often'); }
 
 const lands = {};
 const count = Number(process.argv[2] || 40), kinds = new Set(); let slowest = 0;

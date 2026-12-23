@@ -15,7 +15,7 @@
   #stage.close canvas { cursor: zoom-out; } canvas { cursor: zoom-in; }
   #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #bar { width: min(640px, 80%); height: 4px; margin: -4px 0; } #bar i { display: block; height: 100%; width: 0; background: #b4502a; } #bar.idle i { visibility: hidden; }
-  #plate { display: flex; align-items: center; gap: 6px; } #plate input { width: 18px; height: 18px; accent-color: #1d1b19; }
+  .tick { display: flex; align-items: center; gap: 6px; } .tick input { width: 18px; height: 18px; accent-color: #1d1b19; }
   button:disabled { opacity: .45; cursor: default; }
   button:disabled:hover { background: #efece4; }
   form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
@@ -45,6 +45,7 @@
   <button type="submit">Draw</button>
   <button type="button" id="back" title="Previous seed (left arrow)" disabled>Back</button>
   <button type="button" id="random" title="Right arrow">New random seed</button>
+  <label class="tick"><input type="checkbox" id="numbers"> Numbers</label>
   <label for="size">Size</label>
   <select id="size">
     <option value="3">Preview (1920 x 1200)</option>
@@ -60,7 +61,7 @@
     <option value="moons">Moons</option>
     <option value="empty">Empty</option>
   </select>
-  <label id="plate"><input type="checkbox" id="title" checked> Title block</label>
+  <label class="tick"><input type="checkbox" id="title" checked> Footer</label>
   <button type="button" id="save">Download PNG</button>
   <span id="status" role="status"></span>
 </form>
@@ -111,9 +112,9 @@ const Brutalism = (() => {
     spin(x, z, a, fn) { this.at2(x, z, () => { const c = this.c, s = this.s, p = Math.cos(a), q = Math.sin(a); this.c = c * p - s * q; this.s = s * p + c * q; fn(); this.c = c; this.s = s; }); }
     as(mat, fn) { const was = this.mat; this.mat = mat; fn(); this.mat = was; }
     plain(fn) { const was = this.mute; this.mute = true; fn(); this.mute = was; } // no joints, no windows, nothing
-    beam(p, q, w, h) { // a square-cut bar between any two points
+    beam(p, q, w, h, end = 1) { // a square-cut bar between any two points, tapering if asked
       this.begin(); const d = q.map((v, i) => v - p[i]), l = Math.hypot(...d) || 1, f = Math.hypot(d[0], d[2]), a = f > l * .02 ? [-d[2] / f, 0, d[0] / f] : [1, 0, 0];
-      const n = d.map(v => v / l), u = [n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]], at = (o, i, j) => o.map((v, k) => v + a[k] * i * w / 2 + u[k] * j * h / 2), ring = o => [at(o, -1, -1), at(o, 1, -1), at(o, 1, 1), at(o, -1, 1)], A = ring(p), B = ring(q);
+      const n = d.map(v => v / l), u = [n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]], at = (o, i, j) => o.map((v, k) => v + a[k] * i * w / 2 + u[k] * j * h / 2), ring = (o, e) => [at(o, -e, -e), at(o, e, -e), at(o, e, e), at(o, -e, e)], A = ring(p, 1), B = ring(q, end);
       for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; this.quad(A[i], A[j], B[j], B[i]); } this.quad(...A); this.quad(...B);
     }
     orb(x, y, z, R, n = 72) { const p = []; for (let i = 0; i <= 28; i++) { const a = Math.PI * (i / 28 - .5); p.push([Math.cos(a) * R, Math.sin(a) * R]); } this.lathe(x, y, z, p, n); }
@@ -130,6 +131,11 @@ const Brutalism = (() => {
     dish(x, y, z, R, deep) { // a concave mirror facing front
       this.begin(); const n = 56, m = 9, at = (k, a) => { const t = k / m; return [x + Math.cos(a) * R * t, y + Math.sin(a) * R * t, z + deep * (1 - t * t)]; }, nm = (k, a) => { const t = 2 * deep * k / m / R, l = Math.hypot(t, 1); return [-Math.cos(a) * t / l, -Math.sin(a) * t / l, -1 / l]; };
       for (let k = 0; k < m; k++) for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, b = (i + 1) / n * Math.PI * 2; this.quad(at(k, a), at(k, b), at(k + 1, b), at(k + 1, a), true, [nm(k, a), nm(k, b), nm(k + 1, b), nm(k + 1, a)]); }
+    }
+    apse(x, y, z, R, wall) { // half a dome, hollow, open to the front
+      this.begin(); const n = 24, m = 10, q = R - wall, at = (k, i, j) => { const a = Math.PI * i / n, b = Math.PI / 2 * j / m; return [x + Math.cos(a) * Math.cos(b) * k, y + Math.sin(b) * k, z + Math.sin(a) * Math.cos(b) * k]; }, nm = (i, j, s) => { const v = at(1, i, j); return [(v[0] - x) * s, (v[1] - y) * s, (v[2] - z) * s]; };
+      for (const [k, s] of [[R, 1], [q, -1]]) for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const c = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]]; this.quad(...c.map(v => at(k, ...v)), true, c.map(v => nm(...v, s))); }
+      for (let i = 0; i < 32; i++) { const a = Math.PI * i / 32, b = Math.PI * (i + 1) / 32, v = (k, t) => [x + Math.cos(t) * k, y + Math.sin(t) * k, z]; this.quad(v(q, a), v(q, b), v(R, b), v(R, a)); }
     }
     torus(x, y, z, R, q) { // standing upright, facing front
       this.begin(); const n = 80, m = 16, nm = (i, j) => { const a = i / n * Math.PI * 2, b = j / m * Math.PI * 2; return [Math.cos(a) * Math.cos(b), Math.sin(a) * Math.cos(b), Math.sin(b)]; }, at = (i, j) => { const a = i / n * Math.PI * 2, b = j / m * Math.PI * 2, t = R + q * Math.cos(b); return [x + Math.cos(a) * t, y + Math.sin(a) * t, z + q * Math.sin(b)]; };
@@ -192,7 +198,7 @@ const Brutalism = (() => {
     // Weathered granite: a rounded, lopsided block.
     boulder(r, q, n = 7) {
       this.begin();
-      const e = r.r(2.6, 5), a = q * r.r(.8, 1.35), b = q * r.r(.65, 1.15), c = q * r.r(.8, 1.2), t = r.r(-.35, .35), s = r.r(-.3, .3);
+      const e = r.r(2.1, 2.7), a = q * r.r(1, 1.4), b = q * r.r(.6, .8), c = q * r.r(.9, 1.2), t = r.r(-.15, .15), s = r.r(-.15, .15);
       const pt = d => { const k = Math.pow(Math.abs(d[0]) ** e + Math.abs(d[1]) ** e + Math.abs(d[2]) ** e, -1 / e), g = d.map(v => v * k), y = g[1] * b;
         const l = g.map((v, i) => Math.sign(v) * Math.abs(v) ** (e - 1) / [a, b, c][i]), m = Math.hypot(...l) || 1;
         return [[g[0] * a + y * t, y, g[2] * c + y * s], [l[0] / m, l[1] / m, l[2] / m]]; };
@@ -238,15 +244,23 @@ const Brutalism = (() => {
   const dome = (q, wall) => { const p = [[q, 0], [q, wall]]; for (let i = 1; i <= 12; i++) { const a = i / 12 * Math.PI / 2; p.push([Math.cos(a) * q, wall + Math.sin(a) * q * .82]); } return p; };
 
   // A block with structure on its faces: ribs, belts or trays that follow the batter.
+  // Every block obeys the scene's rules: sizes on a module, one batter, two treatments.
+  const snap = (v, u) => Math.max(u, Math.round(v / u) * u);
+  function rules(seed) {
+    const r = stream(seed, 'rules'), kinds = [0, 1, 2, 3, 4], first = kinds.splice(r.i(0, 4), 1)[0], skins = [1, 2, 3, 4, 5], a = skins.splice(r.i(0, 4), 1)[0];
+    return { batter: r.pick([1, 1, .94, .88, .8]), relief: [first, first, r.pick(kinds)], pitch: r.pick([6, 9, 12]), deep: r.pick([2.4, 3.6, 4.8]), belt: r.i(1, 3) * 12, skins: [a, r.pick(skins)] };
+  }
   function mass(m, r, x, y, z, w, h, d, tw = 1, td = 1, busy = .85) {
-    if (busy < 1 && r.yes(.17)) { m.plain(() => m.box(x, y, z, w, h, d, { tw, td })); return; } // sometimes the wall is the decoration
+    const law = m.law, flat = v => Math.abs(v - 1) < .02 ? 1 : v > 1 ? v : law.batter; tw = flat(tw); td = flat(td);
+    if (m.k >= .3) { w = snap(w, 6); d = snap(d, 6); h = snap(h, 6); }
+    if (busy < 1 && r.yes(.3)) { m.plain(() => m.box(x, y, z, w, h, d, { tw, td })); return; } // sometimes the wall is the decoration
     m.box(x, y, z, w, h, d, { tw, td }); roof(m, r, x, y + h, z, w * tw, d * td);
     if (!r.yes(busy) || m.k < .3) return; // too small to carry lines
-    if (r.yes(.24) && h > 24) { // service pipes up the front, turning in through the wall
+    if (r.yes(.13) && h > 24) { // service pipes up the front, turning in through the wall
       const n = r.i(1, 5), q = Math.min(1.7, w * .02) * r.r(.6, 1.1), u = r.r(-.42, .3) * w, top = h * r.r(.35, .95), lean = v => z - d / 2 * (1 + (td - 1) * v / h) - q * 1.3, put = i => (u + i * q * 2.9);
       m.group(() => { for (let i = 0; i < n; i++) { const v = top - i * q * 3, a = put(i), b = a * (1 + (tw - 1) * v / h); m.tube([x + a, y, lean(0)], [x + b, y + v, lean(v)], q, q, 10); m.tube([x + b, y + v, lean(v) - q * .4], [x + b, y + v, lean(v) + q * 3], q * 1.25, q * 1.25, 10); } });
     }
-    const kind = r.i(0, 4), deep = Math.min(w, d, h) * r.r(.05, .12), pitch = Math.max(Math.min(w, d) * r.r(.09, .2), 5);
+    const kind = r.pick(law.relief), deep = Math.min(law.deep, Math.min(w, d, h) * .12), pitch = Math.min(law.pitch, Math.min(w, d) / 3);
     const rib = (hh, y0) => {
       const f0 = 1 + (tw - 1) * y0 / h, g0 = 1 + (td - 1) * y0 / h, a = (tw - 1) * hh / h, b = (td - 1) * hh / h;
       const n = Math.max(3, Math.round(w / pitch)), q = Math.max(3, Math.round(d / pitch)), t = pitch * .36;
@@ -254,12 +268,12 @@ const Brutalism = (() => {
       for (const s of [-1, 1]) for (let i = 0; i < q; i++) { const u = ((i + .5) / q - .5) * d * .94; m.box(x + s * w / 2 * f0, y + y0, z + u * g0, deep * 2, hh, t, { sx: s * w / 2 * a, sz: u * b }); }
     };
     const belt = (u, hh, out) => m.box(x, y + h * u, z, w * (1 + (tw - 1) * u) + out * 2, hh, d * (1 + (td - 1) * u) + out * 2);
-    if (kind === 0) rib(h * r.r(.86, 1.03), 0);
-    else if (kind === 1) { const a = r.r(.3, .55), b = r.r(.3, .42); rib(h * b, h * a); belt(a, h * .035, deep * 1.3); belt(a + b, h * .05, deep * 1.3); }
-    else if (kind === 2) for (let i = 1, n = Math.max(3, Math.min(11, Math.round(h / r.r(11, 24)))); i < n; i++) belt(i / n, h / n * .42, deep * .8);
-    else if (kind === 3) { belt(r.r(.7, .86), h * .1, deep * 1.6); belt(r.r(.2, .45), h * .05, deep); }
+    if (kind === 0) rib(h, 0);
+    else if (kind === 1) { const a = 1 / 3, b = 1 / 2; rib(h * b, h * a); belt(a, h * .035, deep * 1.3); belt(a + b, h * .05, deep * 1.3); }
+    else if (kind === 2) for (let i = 1, n = Math.max(3, Math.min(11, Math.round(h / law.belt))); i < n; i++) belt(i / n, h / n * .42, deep * .8);
+    else if (kind === 3) { belt(.8, h * .1, deep * 1.6); belt(1 / 3, h * .05, deep); }
     else { // raking buttresses: thick at the foot, gone by the top
-      const n = Math.max(3, Math.min(9, Math.round(w / (pitch * 1.8)))), q = Math.max(2, Math.round(n * d / w)), t = w / n * r.r(.2, .34), out = Math.min(h * .32, w * .22) * r.r(.6, 1), hh = h * r.r(.6, .95), a = (tw - 1) * hh / h, b = (td - 1) * hh / h;
+      const n = Math.max(3, Math.min(9, Math.round(w / (pitch * 1.8)))), q = Math.max(2, Math.round(n * d / w)), t = w / n * .26, out = Math.min(h * .26, w * .18), hh = h * .84, a = (tw - 1) * hh / h, b = (td - 1) * hh / h;
       for (let i = 0; i < n; i++) { const u = ((i + .5) / n - .5) * w * .94; m.box(x + u, y, z - d / 2 - out / 2 + 1, t, hh, out + 2, { td: .06, sx: u * a, sz: out / 2 - d / 2 * b }); }
       for (const s of [-1, 1]) for (let i = 0; i < q; i++) { const u = ((i + .5) / q - .5) * d * .9; m.box(x + s * (w / 2 + out / 2 - 1), y, z + u, out + 2, hh, t, { tw: .06, sx: -s * out / 2 + s * w / 2 * a, sz: u * b }); }
     }
@@ -268,8 +282,8 @@ const Brutalism = (() => {
   // Vents, tanks and masts: the clutter that makes a roof a roof.
   function roof(m, r, x, y, z, w, d) {
     if (Math.min(w, d) < 16 || m.k < .35) return;
-    for (let i = r.i(2, 6); i > 0; i--) { const a = r.r(2, 6), px = x + r.r(-.38, .38) * w, pz = z + r.r(-.38, .38) * d; if (r.yes(.25)) m.lathe(px, y - .5, pz, [[a * .5, 0], [a * .5, a * .8], [a * .35, a]], 20); else m.box(px, y - .5, pz, a * r.r(.7, 1.8), a * r.r(.5, 1.1), a); }
-    if (r.yes(.4)) { const px = x + r.r(-.3, .3) * w, pz = z + r.r(-.3, .3) * d, h = r.r(12, 34); m.box(px, y, pz, .7, h, .7); m.tips.push(m.v.length - 3); m.box(px, y + h * .7, pz, 4.5, .4, .4); m.box(px, y + h * .84, pz, 3, .4, .4); }
+    for (let i = r.pick([0, 0, 1, 2, 4]); i > 0; i--) { const a = r.r(2, 6), px = x + r.r(-.38, .38) * w, pz = z + r.r(-.38, .38) * d; if (r.yes(.25)) m.lathe(px, y - .5, pz, [[a * .5, 0], [a * .5, a * .8], [a * .35, a]], 20); else m.box(px, y - .5, pz, a * r.r(.7, 1.8), a * r.r(.5, 1.1), a); }
+    if (r.yes(.2)) { const px = x + r.r(-.3, .3) * w, pz = z + r.r(-.3, .3) * d, h = r.r(12, 34); m.box(px, y, pz, .7, h, .7); m.tips.push(m.v.length - 3); m.box(px, y + h * .7, pz, 4.5, .4, .4); m.box(px, y + h * .84, pz, 3, .4, .4); }
   }
 
   function crown(m, r, x, y, z, w, d, h) {
@@ -284,15 +298,15 @@ const Brutalism = (() => {
 
   // Blocks growing out of blocks: the general-purpose "city as one building".
   function accrete(m, r, x, y, z, w, h, d, depth) {
-    const t = r.r(.72, .98);
+    const t = m.law.batter; w = snap(w, 6); d = snap(d, 6); h = snap(h, 6);
     mass(m, r, x, y, z, w, h, d, t, t, depth > 0 ? .8 : .3);
     if (depth <= 0) return;
     for (let i = r.i(2, 4); i > 0; i--) {
-      const cw = w * r.r(.24, .55), cd = d * r.r(.3, .6), ch = h * r.r(.25, .82), side = r.i(0, 5);
+      const cw = w * r.pick([.25, .5]), cd = d * r.pick([.33, .5]), ch = h * r.pick([.25, .5, .75]), side = r.i(0, 5);
       const front = side < 3, s = r.sign();
-      accrete(m, r, front ? x + r.r(-.42, .42) * w : x + s * w * .5, y, front ? z - d * r.r(.42, .55) : z + r.r(-.4, .3) * d, cw, ch, cd, depth - 1);
+      accrete(m, r, front ? x + r.pick([-.375, -.25, 0, .25, .375]) * w : x + s * w * .5, y, front ? z - d * .5 : z + r.pick([-.25, 0, .25]) * d, cw, ch, cd, depth - 1);
     }
-    if (r.yes(.6)) { const k = r.r(.35, .7); accrete(m, r, x + r.r(-.12, .12) * w, y + h, z, w * t * k, h * r.r(.15, .45), d * t * k, depth - 2); }
+    if (r.yes(.6)) { const k = r.pick([.5, .66]); accrete(m, r, x, y + h, z, w * t * k, h * r.pick([.25, .33]), d * t * k, depth - 2); }
   }
 
   // ---------------------------------------------------------------- heroes
@@ -300,12 +314,12 @@ const Brutalism = (() => {
   const heroes = {
     ziggurat(m, r) {
       const n = r.i(3, 6), H = r.r(150, 230), W0 = r.r(260, 380), D0 = W0 * r.r(.6, .9), over = r.yes(.35);
-      let w = W0, d = D0, y = BASE, first = 0;
+      let w = W0, d = D0, y = BASE, first = 0; const lean = over ? 1.05 : m.law.batter, shrink = r.r(.7, .82), rise = r.pick([1, 1, .86]); let hh = H / n * (rise < 1 ? 1.35 : 1);
       for (let i = 0; i < n; i++) {
-        const h = H / n * r.r(.75, 1.3), t = over ? r.r(1, 1.07) : r.r(.86, .97);
+        const h = snap(hh, 3), t = over ? lean : lean; hh *= rise;
         mass(m, r, 0, y, 0, w, h, d, t, t, .9);
         y += h; if (!i) first = y;
-        const k = r.r(.66, .84); w *= k; d *= k;
+        w *= shrink; d *= shrink;
       }
       crown(m, r, 0, y, 0, w * 1.1, d * 1.1, H * .8);
       const sw = W0 * r.r(.1, .2);
@@ -337,13 +351,13 @@ const Brutalism = (() => {
       mass(m, r, 0, 0, 0, w * .5, leg + 10, d * .5);
       for (const sx of [-1, 1]) for (const sz of [-1, 1])
         m.box(sx * w * .62, BASE, sz * d * .62, w * .17, leg + 14, d * .17, { sx: -sx * w * .24, sz: -sz * d * .24 });
-      let y = leg, ww = w, dd = d;
+      let y = leg, ww = w, dd = d; const flare = r.r(1.2, 1.45);
       for (let i = 0; i < n; i++) {
-        const h = (H - leg) / n * r.r(.8, 1.1), k = r.r(1.18, 1.5);
+        const h = (H - leg) / n, k = flare;
         mass(m, r, 0, y, 0, ww, h, dd, k, k, .75);
         y += h; ww *= k; dd *= k;
         m.box(0, y, 0, ww * 1.03, 8, dd * 1.03); y += 8;
-        if (i < n - 1) { ww *= r.r(.74, .9); dd *= r.r(.74, .9); }
+        if (i < n - 1) { ww *= .82; dd *= .82; }
       }
       crown(m, r, 0, y, 0, ww * .6, dd * .6, H * .5);
       const s = r.sign();
@@ -403,17 +417,17 @@ const Brutalism = (() => {
     },
 
     frame(m, r) { // towers with cells plugged into them
-      const n = r.i(3, 5), H = r.r(180, 270), gap = r.r(62, 84), core = r.r(18, 26);
+      const n = r.i(3, 5), H = r.r(180, 270), gap = 72, core = 24, cell = r.pick([15, 18, 21]);
       for (let i = 0; i < n; i++) {
         const x = (i - (n - 1) / 2) * gap, h = H * r.r(.6, 1), z = r.r(-20, 30);
         m.box(x, BASE, z, core, h, core * 1.3);
-        for (let y = r.r(14, 40); y < h - 20;) {
-          const ch = r.r(13, 30);
+        for (let y = 18; y < h - 20;) {
+          const big = r.yes(.4), ch = big ? cell * 1.5 : cell;
           if (r.yes(.82)) {
-            const w = r.r(30, 78), d = r.r(38, 84);
-            m.box(x + r.r(-.3, .3) * w, y, z + r.r(-.35, .2) * d, w, ch, d, r.yes(.25) ? { tw: 1.18, td: 1.18 } : {});
+            const w = big ? 72 : 48, d = big ? 60 : 48;
+            m.box(x + r.pick([-12, 0, 12]), y, z + r.pick([-18, -6, 6]), w, ch, d, r.yes(.25) ? { tw: 1.18, td: 1.18 } : {});
           }
-          y += ch + r.r(2, 11);
+          y += ch + 6;
         }
         crown(m, r, x, BASE + h, z, core * 1.8, core * 1.8, h * .3);
       }
@@ -455,7 +469,34 @@ const Brutalism = (() => {
       if (r.yes(.5)) { const q = r.r(16, 32); m.orb(r.r(-.35, .35) * span, H * r.r(.3, .5), -60, q); }
       mass(m, r, r.sign() * span * .62, BASE, 20, 44, H * r.r(.5, 1.1), 52, 1, .85, 1);
     },
-    mall(m, r) { // the regional shopping center, two anchor stores, ample parking
+    hall(m, r) { // piers without end, holding up very little
+      const w = r.r(270, 390), h = r.r(80, 135), n = r.i(4, 8) * 2 + 1, d = r.r(110, 170), y = 22, dome_ = r.yes(.5);
+      m.plain(() => {
+        for (let i = 0; i < 3; i++) m.box(0, BASE, 0, w * (1.24 - i * .07), 9.5 * (i + 1), d * (1.5 - i * .1)); m.box(0, y, d * .1, w * .9, h, d * .72);
+        m.box(0, y + h, 0, w * 1.02, h * r.r(.2, .4), d * 1.04); for (const s of [-1, 1]) m.box(s * w * .56, BASE, 0, w * .13, h * 1.5, d * 1.12, r.yes(.0) ? {} : { td: .96 });
+      });
+      m.plain(() => m.arcade(0, y, -d * .47, w, h, 13, n, { pier: .46, head: .06 }));
+      if (dome_) { const R0 = w * r.r(.24, .34), b = y + h * 1.3; m.plain(() => m.box(0, y + h, d * .1, R0 * 2.2, h * .55, d * .9)); m.lathe(0, b + h * .1, d * .1, [[R0 * 1.02, 0], [R0 * 1.02, R0 * .18], [R0 * .96, R0 * .18], [R0 * .96, R0 * .24]], 96); m.lathe(0, b + h * .1 + R0 * .24, d * .1, dome(R0 * .95, 1), 96); m.lathe(0, b + h * .1 + R0 * 1.0, d * .1, [[R0 * .13, 0], [R0 * .13, R0 * .18], [R0 * .16, R0 * .18], [R0 * .16, R0 * .22]], 40); }
+    },
+    works(m, r) { // a frame, and everything that has been plugged into it since
+      const c = r.r(25, 32), nx = r.i(4, 7), nz = 2, ny = r.i(3, 5), X0 = -nx * c / 2, d = c * nz, at = (i, j, k) => [X0 + i * c, j * c * .82, (k - nz / 2) * c], steps = Array.from({ length: nx }, () => r.i(2, ny));
+      m.box(0, BASE, 0, nx * c * 1.35, 10, d * 1.7, { tw: .98, td: .96 });
+      m.plain(() => { for (let i = 0; i <= nx; i++) { const top = Math.max(steps[Math.min(i, nx - 1)], steps[Math.max(0, i - 1)]); for (let k = 0; k <= nz; k++) { const [x, , z] = at(i, 0, k); m.box(x, BASE, z, 2, top * c * .82 - BASE + 2, 2); } for (let j = 1; j <= top; j++) m.beam(at(i, j, 0), at(i, j, nz), 1.5, 1.8); }
+        for (let i = 0; i < nx; i++) for (let j = 1; j <= steps[i]; j++) for (let k = 0; k <= nz; k++) { m.beam(at(i, j, k), at(i + 1, j, k), 1.5, 1.8); if (r.yes(.3)) { const f = r.yes(.5) ? 1 : 0; m.beam(at(i + f, j - 1, k), at(i + 1 - f, j, k), .8, .8); } } });
+      for (let i = 0; i < nx; i++) for (let j = 0; j < steps[i]; j++) for (let k = 0; k < nz; k++) { // capsules, tanks and rooms, some hanging well out of their bays
+        const [x, y, z] = at(i + .5, j, k + .5), f = r.i(0, 6), out = k === 0 && r.yes(.35) ? -c * .5 : 0, h = c * .82;
+        if (f === 0) m.lathe(x, y + 2, z + out, [[c * .1, 0], [c * .34, h * .16], [c * .38, h * .3], [c * .38, h * .62], [c * .34, h * .74], [c * .12, h * .88]], 40);
+        else if (f === 1) for (const u of [-.2, .2]) { const q = c * .17, v = y + h * .45; m.tube([x + c * u, v, z + out - c * .34], [x + c * u, v, z + out + c * .34], q, q, 24); m.orb(x + c * u, v, z + out - c * .34, q, 24); }
+        else if (f === 2) m.box(x, y + 1.5, z + out, c * .86, h * .74, c * .84); else if (f === 3) m.box(x, y + h * .2, z + out, c * .7, h * .5, c * .8, { tw: 1.2 });
+        else if (f === 4) m.orb(x, y + h * .5, z + out, c * .34, 40);
+      }
+      const spots = []; for (let i = 0, n = r.i(3, 6); i < n; i++) { const q = r.r(4, 8), x = r.sign() * r.r(.15, .66) * nx * c, z = r.pick([-1, 1]) * d * r.r(.6, .75), h = c * ny * r.r(.7, 1.6), p = [[q, 0]]; for (let y = h * .12; y < h; y += h * r.r(.09, .2)) p.push([q, y], [q * 1.35, y], [q * 1.35, y + 1.6], [q, y + 1.6]); p.push([q, h], [q * .5, h + q], [q * .5, h + q * 2]); m.lathe(x, BASE, z, p, 32); spots.push([x, h * r.r(.4, .9), z]); }
+      for (let i = r.i(2, 4); i > 0; i--) { const q = r.r(11, 19), x = r.sign() * r.r(.35, .72) * nx * c, z = -d * r.r(.75, 1); m.orb(x, q * 1.5, z, q, 48); m.plain(() => { for (let k = 0; k < 6; k++) m.spin(x, z, k * 1.047, () => m.box(0, BASE, -q * .9, 1.4, q * 1.5 - BASE, 1.4)); }); spots.push([x, q * 2.2, z]); }
+      for (let i = r.i(4, 8); i > 0; i--) { // ducts that go the long way round
+        const a = r.pick(spots), b = at(r.i(0, nx), r.i(1, ny), r.i(0, 1)), y = Math.max(a[1], b[1]) + r.r(4, 26), q = r.r(1.3, 3.6), z = -d * r.r(.5, .8), path = [a, [a[0], y, a[2]], [a[0], y, z], [b[0], y, z], [b[0], b[1], z], b]; m.group(() => { for (let k = 0; k + 1 < path.length; k++) { m.tube(path[k], path[k + 1], q, q, 14); if (k) m.orb(...path[k], q * 1.08, 16); } }); }
+      const x = X0 + c * r.i(1, nx - 1), y = ny * c * .82, h = c * 1.5, s = r.sign(); m.plain(() => { m.box(x, 0, 0, 3, y + h, 3); m.beam([x - s * c * .9, y + h * .8, 0], [x + s * c * 2.6, y + h * .8, 0], 2, 2.2); m.box(x - s * c * .8, y + h * .66, 0, 5, 5, 5); }); m.as(4, () => { for (const [u, v] of [[2.5, .8], [1.3, .8], [-.85, .8]]) m.wire([x, y + h, 0], [x + s * c * u, y + h * v, 0], 0, .2); m.wire([x + s * c * 2.2, y + h * .8, 0], [x + s * c * 2.2, y + h * .1, 0], 0, .2); });
+    },
+    pavilion(m, r) { // long, low and mostly blank, with something bulging at one end
       const L = r.r(300, 400), H = r.r(30, 46), d = r.r(90, 130), s = r.sign();
       m.plain(() => { m.box(0, BASE, 0, L, H, d, { tw: 1.03, td: 1.08 }); m.box(-s * L * .06, H + BASE, d * .1, L * .55, H * .45, d * .6); });
       const R1 = r.r(46, 66), T = H * r.r(2.1, 3.2), ax = s * L * .4; // the bulging one
@@ -466,7 +507,7 @@ const Brutalism = (() => {
       const n = r.i(9, 15); canopy(m, -s * L * .03, H * .5, -d * .72, L * .56, d * .42, n, H * .24);
       m.arcade(-s * L * .03, BASE, -d * .56, L * .54, H * .5, 9, n, { pier: .16, head: .12 });
       for (let i = 0, k = r.i(3, 6); i < k; i++) { const q = d * .13; m.lathe(-s * L * .06 + ((i + .5) / k - .5) * L * .5, H * 1.45 + BASE, d * .1, dome(q, q * .3), 48); }
-      m.at2(s * L * .1, -d * 1.15, () => sign(m, r, H * r.r(2.6, 3.8)));
+      if (r.yes(.4)) m.at2(s * L * .1, -d * 1.15, () => sign(m, r, H * r.r(2.6, 3.8)));
     },
     sieve(m, r) { // a slab that is mostly not there
       const w = r.r(230, 340), h = r.r(150, 235), d = r.r(30, 54), lift = r.pick([0, 0, 26]), kind = r.i(0, 2), one = kind === 0, nx = one ? r.i(1, 2) : r.i(3, 7), ny = one ? 1 : Math.max(2, Math.round(nx * h / w));
@@ -485,23 +526,6 @@ const Brutalism = (() => {
   function canopy(m, x, y, z, w, d, n, h, legs = true) {
     const t = w / n; m.plain(() => { m.group(() => { for (let i = 0; i < n; i++) { const a = x - w / 2 + i * t; m.beam([a, y, z], [a + t / 2, y + h, z], d, t * .07); m.beam([a + t / 2, y + h, z], [a + t, y, z], d, t * .07); } }); if (legs) for (let i = 0; i <= n; i++) for (const s of [-1, 1]) m.box(x - w / 2 + i * t, BASE, z + s * d * .42, t * .07, y - BASE, t * .07); });
   }
-  function house(m, r, k) { // five models, reversed plans available
-    const glass = (x, y, z, w, h) => m.as(5, () => m.box(x, y, z, w, h, .3)), paint = fn => m.as(6, fn);
-    m.plain(() => {
-      m.box(0, -4, 0, 17, 4.3, 11);
-      if (k === 0) { m.box(0, 0, 0, 14, 3.4, 8.4); m.group(() => { m.beam([-8.6, 5.2, 0], [.8, 3.5, 0], 11, .5); m.beam([.8, 3.5, 0], [8.6, 5.6, 0], 11, .5); }); glass(-2.6, .7, -4.2, 7, 2.3); paint(() => m.box(4, .3, -4.25, 1.3, 2.4, .3)); m.box(5.6, 0, 1, 1.6, 6.8, 2.4); }
-      else if (k === 1) { m.box(-3, 0, 0, 9.5, 3.2, 8.4); m.box(0, 3.2, 0, 17.5, .55, 10.5); for (const z of [-4, 4]) m.box(7.8, 0, z, .3, 3.3, .3); glass(-4.4, .7, -4.2, 5.4, 2.2); paint(() => m.box(.6, .3, -4.25, 1.3, 2.4, .3)); m.box(2.3, 0, 0, .5, 3.2, 8.4); }
-      else if (k === 2) { m.box(0, 0, 0, 13, 9, 10, { tw: .03 }); paint(() => m.box(0, .3, -5.1, 1.5, 2.5, .3)); glass(0, 3.6, -5.1, 3.6, 2.2); }
-      else if (k === 3) { m.lathe(0, 0, 0, [[1.4, 0], [1.2, 2.4], [5.6, 3.8], [6.2, 4.8], [5, 5.9], [2, 6.8], [0, 7]], 40); m.as(5, () => m.lathe(0, 4.1, 0, [[5.95, 0], [6.2, .35], [6.2, .75], [6, 1]], 40)); m.beam([0, .2, -7], [0, 3.6, -3.4], 1.6, .3); }
-      else { m.box(0, 0, 0, 13, 3.3, 8.4); canopy(m, 0, 3.4, 0, 16.5, 10.5, 4, 1.7, false); glass(-2.4, .7, -4.2, 6.4, 2.2); paint(() => m.box(3.6, .3, -4.25, 1.3, 2.4, .3)); }
-    });
-  }
-  function car(m, r, tint) { // travels along x
-    m.plain(() => {
-      m.as(tint, () => { m.box(0, .35, 0, 5.4, .62, 2, { tw: .97, td: .9 }); for (const s of [-1, 1]) m.box(1.9, .95, s * .85, 1.7, .62, .14, { tw: .12, sx: .75 }); });
-      m.as(5, () => m.lathe(-.1, .95, 0, [[1.05, 0], [1, .35], [.72, .72], [0, .95]], 16)); m.as(3, () => { for (const x of [-1.6, 1.6]) m.box(x, 0, 0, .75, .55, 1.86); });
-    });
-  }
   function sign(m, r, h) { // an enormous sign with nothing on it
     m.plain(() => {
       const w = h * .3; for (const x of [-.32, .22]) m.box(w * x, BASE, 0, h * .028, h * r.r(.86, 1) - BASE, h * .028);
@@ -509,6 +533,78 @@ const Brutalism = (() => {
       if (r.yes(.65)) { const y = h * 1.04, q = h * .085; m.as(6, () => m.orb(0, y, 0, q * .3, 24)); m.group(() => { for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2, l = q * (i & 1 ? .8 : 1.35); m.beam([0, y, 0], [Math.cos(a) * l, y + Math.sin(a) * l, 0], h * .006, h * .006); } }); }
     });
   }
+
+  // q is roughly the height.
+  const googie = [
+    (m, r, q) => sign(m, r, q),
+    (m, r, q) => m.plain(() => { // a saucer on a stem
+      const y = q * .78, R = q * r.r(.26, .4); for (let i = 0; i < 3; i++) m.spin(0, 0, i / 3 * Math.PI * 2 + .4, () => m.beam([0, BASE, -q * .24], [0, y, -q * .035], q * .035, q * .05));
+      m.lathe(0, y - q * .02, 0, [[q * .05, 0], [R * .62, q * .035], [R, q * .075], [R, q * .09], [R * .6, q * .13], [R * .3, q * .15], [R * .3, q * .19], [R * .12, q * .21]], 72); m.as(5, () => m.lathe(0, y + q * .094, 0, [[R * .9, 0], [R * .74, q * .022]], 72));
+      m.lathe(0, y + q * .18, 0, [[q * .014, 0], [q * .003, q * .3]], 12); m.as(6, () => m.orb(0, y + q * .5, 0, q * .018, 20));
+    }),
+    (m, r, q) => canopy(m, 0, q * .3, 0, q * 1.5, q * .5, r.i(5, 9), q * .13),
+    (m, r, q) => m.plain(() => { // two arches passing through one another
+      for (const [a, k] of [[.5, 1], [-.5, .84]]) m.spin(0, 0, a, () => m.group(() => { let p = null; for (let i = 0; i <= 36; i++) { const t = i / 18 - 1, v = [t * q * .62, BASE + (q * k - BASE) * (1 - t * t), 0]; if (p) m.beam(p, v, q * .075, q * .045); p = v; } }));
+      if (r.yes(.6)) m.as(6, () => m.orb(0, q * .3, 0, q * .09, 40));
+    }),
+  ];
+
+  // Settlements and plant out on the edges, each grown as one cluster.
+  const outliers = {
+    camp(m, r) { // vaults, apses and cells piled on shared terraces, with cloth where the concrete ran out
+      const w = r.r(64, 110), rows = r.i(2, 4), poles = []; let z = 0;
+      for (let i = 0; i < rows; i++) {
+        const y = i * r.r(6, 8.5), d = 17; m.box(r.r(-6, 6), BASE, z + 26, w * (1 - i * .13), y - BASE, 52 + d, { tw: .98 });
+        for (let x = -w * (1 - i * .16) / 2; x < w * (1 - i * .16) / 2 - 8;) {
+          const a = r.r(9, 18), k = r.i(0, 5), c = x + a / 2; x += a * r.r(1, 1.12);
+          if (k === 0) m.apse(c, y, z + 2, a * .5, a * .07); else if (k === 1) m.arcade(c, y, z + 5, a, a * .72, d, 1, { pier: .16, head: .1, round: true });
+          else if (k === 2) { m.holed(c, y, z, a * .92, a * .92, 2.2, 1, 1, .37); m.box(c, y, z + 7, a * .92, a * .92, 11); if (r.yes(.4)) m.lathe(c, y + a * .92, z + 6, dome(a * .34, a * .06), 32); }
+          else if (k === 3) { m.box(c, y, z + 6, a, a * r.r(.5, .9), 13, { tw: .94 }); m.lathe(c, y, z - 1, [[1.1, 0], [1.1, a * 1.25], [1.6, a * 1.25], [1.6, a * 1.35]], 16); }
+          else if (k === 4) { const h = a * r.r(.55, .8), t = y + h; for (const q of [-1, 1]) m.box(c + q * a * .44, y, z - 3, .45, h * 1.2, .45); m.plain(() => m.as(r.yes(.5) ? 6 : 0, () => { m.group(() => { let p = null; for (let j = 0; j <= 8; j++) { const u = j / 8, v = [c + (u - .5) * a * .9, t * 1 + h * .16 - h * .42 * 4 * u * (1 - u) * .5, z + 1]; if (p) m.beam(p, v, 9.5, .16); p = v; } }); })); }
+          if (r.yes(.2)) { const h = r.r(9, 18); m.box(c, y, z + 10, .4, h + a * .7, .4); poles.push([c, y + h + a * .7, z + 10]); }
+        }
+        z += 15;
+      }
+      m.as(4, () => { for (let i = 0; i + 1 < poles.length; i++) m.wire(poles[i], poles[i + 1], 3, .12); });
+    },
+    reactor(m, r) { // the same unit, however many times it was ordered
+      const n = r.i(2, 5), q = r.r(9, 14), gap = q * 3.1, h = q * r.r(1.6, 2.5), w = n * gap;
+      m.box(0, BASE, 0, w + q, 9, q * 5.4, { tw: .98, td: .97 });
+      for (let i = 0; i < n; i++) {
+        const x = (i - (n - 1) / 2) * gap; m.lathe(x, 3, q * .5, dome(q, h), 64); m.lathe(x, 3 + h * .82, q * .5, [[q, 0], [q * 1.09, 0], [q * 1.09, h * .08], [q, h * .08]], 64);
+        for (let k = 0; k < 8; k++) m.spin(x, q * .5, k / 8 * Math.PI * 2, () => m.box(0, 3, -q * 1.04, q * .16, h * .8, q * .22, { td: .4, sz: q * .06 }));
+        m.box(x, 3, -q * 1.35, q * 1.3, h * .55, q * 1.1); m.lathe(x + q * .95, 3, -q * 1.5, [[q * .13, 0], [q * .1, h * 1.75], [q * .14, h * 1.75], [q * .14, h * 1.82]], 20);
+        m.group(() => { for (const u of [-.28, 0, .28]) m.tube([x + q * u, h * .42, -q * 1.92], [x + q * u, h * .42, -q * 2.4], q * .07, q * .07, 10); });
+      }
+      m.group(() => { for (const u of [0, 1, 2]) m.tube([-w / 2, h * .42 - u * q * .2, -q * 2.4], [w / 2, h * .42 - u * q * .2, -q * 2.4], q * .075, q * .075, 10); }); for (let x = -w / 2; x <= w / 2; x += gap / 2) m.box(x, BASE, -q * 2.4, q * .1, h * .42 - BASE, q * .3);
+      if (r.yes(.7)) { const s = r.sign(), R = q * 2.1, y = q * 5.2; m.lathe(s * (w / 2 + R * 1.4), BASE, q, [[R, 0], [R * .86, y * .22], [R * .72, y * .48], [R * .65, y * .7], [R * .67, y * .86], [R * .74, y], [R * .7, y], [R * .62, y * .8]], 72); }
+    },
+    tanks(m, r) { // round, open, and slowly stirred
+      const n = r.i(2, 3), R = r.r(15, 21); for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * R * 2.35, z = (i & 1) * R * .5; m.lathe(x, BASE, z, [[R, 0], [R, 11], [R * .9, 11], [R * .9, 7], [0, 6.6]], 72); m.lathe(x, BASE + 7, z, [[R * .3, 0], [R * .3, 5], [R * .24, 5], [R * .24, 1], [0, 1]], 40); m.plain(() => m.spin(x, z, r.r(0, 3), () => { m.beam([-R * .06, 6.4, 0], [R * .97, 6.4, 0], 2, 1); for (const o of [-1, 1]) m.beam([0, 7.8, o], [R * .97, 7.8, o], .2, .2); m.box(0, 5, 0, 3.4, 5, 3.4); })); if (i) m.group(() => { m.tube([x - R * 1.4, 1.5, z - R * .7], [x, 1.5, z - R * .7], 1.5, 1.5, 12); }); }
+      m.box(R * n * .4, BASE, R * 1.5, 26, 16, 13); m.lathe(-R * n * .6, BASE, R * 1.5, [[5, 0], [5, 30], [7, 34], [7, 42], [0, 45]], 32);
+    },
+    basin(m, r) { // a pool, drained; shade for an exact number of guests
+      const w = r.r(44, 66), d = w * r.r(.42, .6), y = 3.2, t = 3; m.plain(() => {
+        m.box(0, BASE, 0, w + 34, 6.4, d + 44); for (const s of [-1, 1]) { m.box(s * (w / 2 + t / 2), .4, 0, t, y, d + t * 2); m.box(0, .4, s * (d / 2 + t / 2), w, y, t); }
+        const h = r.r(13, 22), x = -w / 2 - 7; m.box(x, 0, 0, 3, h, 6); for (const [u, l] of [[1, 15], [.62, 12], [.3, 9]]) m.box(x + l / 2 - 1, h * u, 0, l, .7, 3.2);
+        const n = r.i(5, 9), k = r.i(2, 3); for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) { const a = ((i + .5) / n - .5) * (w + 20), b = -d / 2 - 9 - j * 7.5; m.group(() => m.tube([a, .4, b], [a, 4.6, b], .13, .13, 8)); m.as((i + j) % 2 ? 0 : 6, () => m.lathe(a, 4.2, b, [[.2, .9], [2.6, .25], [2.6, .05], [.2, .6]], 24)); m.box(a, .4, b, 1, .5, 2.4); }
+        m.box(0, BASE, -d / 2 - 16, w + 34, 6.4, 22);
+      });
+    },
+    mast(m, r) { // draws a little water out of the air
+      const h = r.r(15, 24), n = r.i(4, 8), a = h * .07; m.box(0, BASE, 0, a * 2.6, 8.4, a * 2.6, { tw: .8, td: .8 }); m.tube([0, 2, 0], [0, h, 0], a * .32, a * .2, 12);
+      for (let i = 0; i < n; i++) { const y = h * (.42 + .5 * i / n); m.lathe(0, y, 0, [[a * .3, 0], [a * (1.5 - i * .12), a * .22], [a * (1.5 - i * .12), a * .34], [a * .3, a * .2]], 24); } for (let i = 0; i < 3; i++) m.spin(0, 0, i * 2.094, () => m.box(0, h * .16, -a * .75, a * .12, h * .24, a));
+      m.box(0, h - 1, 0, .16, h * .2, .16);
+    },
+  };
+
+  // Monuments. What to is not recorded. q is about half the height.
+  const memorials = [
+    (m, r, q) => { m.group(() => { let p = null; for (let i = 0; i <= 26; i++) { const t = i / 26, v = [(Math.pow(t, 2.1) - .35) * q * 1.1, t * q * 2.3, 0]; if (p) m.beam(p, v, q * .3 * (1 - t * .8), q * .34 * (1 - t * .86)); p = v; } }); }, // a blade
+    (m, r, q) => { m.box(0, 0, 0, q * .62, q * 1.25, q * .62, { tw: .9, td: .9 }); m.box(0, q * 1.25, 0, q * .74, q * .1, q * .74); }, // a plinth, vacant
+    (m, r, q) => { for (const s of [-1, 1]) m.box(s * q * .29, 0, 0, q * .5, q * 2.2, q * .3, { tw: .9, sx: -s * q * .025 }); m.orb(0, q * 1.45, 0, q * .13, 40); }, // a slab, parted
+    (m, r, q) => { for (let i = 0; i < 9; i++) m.box((i - 4) * q * .2, 0, 0, q * .09, q * (i === 6 ? .5 : 1.7), q * .4); }, // nine, less one
+  ];
 
   // Things nobody has been able to account for. q is roughly their half-size.
   const oddities = {
@@ -553,13 +649,13 @@ const Brutalism = (() => {
 
   // p is depth into a landform: 0 at its foot, 1 at its heart. Returns 0..~1.
   const landforms = {
-    mesa: (N, p, x, z, r) => { p += (N.n(x / (r * .07), z / (r * .07)) - .5) * .05; return .32 * step(0, .36, p) + .4 * step(.32, .41, p) + .24 * step(.55, .63, p) + .05 * N.fbm(x / r * 6, z / r * 6, 3); },
+    mesa: (N, p, x, z, r) => { const w = Math.min(.16, Math.max(.045, .045 * z / r)); p += (N.n(x / (r * .07), z / (r * .07)) - .5) * .05; return .32 * step(0, .36, p) + .4 * step(.365 - w, .365 + w, p) + .24 * step(.59 - w, .59 + w, p) + .05 * N.fbm(x / r * 6, z / r * 6, 3); },
     range: (N, p, x, z, r) => Math.pow(clamp(p * 1.25), 1.15) * (.35 + .95 * N.ridge(x / (r * .42), z / (r * .42), 5)),
     granite: (N, p, x, z, r) => { // domes split along two sets of joints into rounded blocks
       const q = clamp(p * 1.2); let h = Math.sqrt(q) * (.6 + .3 * N.fbm(x / (r * .4), z / (r * .4), 2));
-      for (const [g, amp, t] of [[r * .15, .15, .5], [r * .062, .06, 1.1]]) {
+      for (const [g, amp, t] of [[r * .15, .15, .5], [r * .062, .06, 1.1]]) { const fine = clamp((g / (z * .0165) - 3) / 4); if (!fine) continue; // skip joints finer than the grid
         const X = (x * Math.cos(t) + z * Math.sin(t)) / g + 1.1 * N.n(x / g * .5, z / g * .5), Z = (z * Math.cos(t) - x * Math.sin(t)) / g + 1.1 * N.n(x / g * .5 + 50, z / g * .5), i = Math.floor(X), u = X - i, Y = Z + N.n(i * 3.7, 1.5) * 3, k = Math.floor(Y), v = Y - k;
-        const a = Math.abs(2 * u - 1), b = Math.abs(2 * v - 1); h += amp * Math.min(1, q * 4) * ((1 - a * a * a * a) * (1 - b * b * b * b) - .5 + 1.1 * (N.n(i * 5.3 + .5, k * 7.1 + .5) - .5));
+        const a = Math.abs(2 * u - 1), b = Math.abs(2 * v - 1); h += amp * fine * Math.min(1, q * 4) * ((1 - a * a * a * a) * (1 - b * b * b * b) - .5 + 1.1 * (N.n(i * 5.3 + .5, k * 7.1 + .5) - .5));
       }
       return Math.max(0, h);
     },
@@ -568,15 +664,15 @@ const Brutalism = (() => {
 
   function landscape(seed, S) { // S: the building's place, size and the camera
     const r = stream(seed, 'land'), N = field(seed), { cx, D, X, Z, R, high, y0, eye, F, yaw } = S;
-    const kind = r.pick(['mesa', 'mesa', 'range', 'range', 'granite', 'granite', 'spires', 'canyon', 'dunes']);
+    const kind = r.pick(['mesa', 'mesa', 'range', 'range', 'granite', 'granite', 'spires', 'canyon', 'dunes', 'pan', 'pan']);
     const form = landforms[kind] ? kind : 'mesa', lumps = [], s = r.sign(), across = z => W * z / F;
-    if (kind !== 'dunes' && kind !== 'canyon') {
+    if (kind !== 'dunes' && kind !== 'canyon' && kind !== 'pan') {
       lumps.push({ x: cx + s * R * r.r(.3, .9), z: D + Z * r.r(.7, 1.3), r: R * r.r(1.5, 2.3), h: high * r.r(.6, 1.35) + y0, wide: r.r(1, 1.5) });
       lumps.push({ x: cx - s * R * r.r(1, 1.6), z: D + R * r.r(-.1, .6), r: R * r.r(.8, 1.3), h: high * r.r(.35, .85) + y0, wide: r.r(.9, 1.3) });
       if (r.yes(.45)) { const z = D * r.r(.4, .6), q = across(z); lumps.push({ x: r.sign() * q * r.r(.5, .62), z, r: q * r.r(.16, .28), h: q * r.r(.08, .24), wide: 1 }); }
     }
-    for (let i = r.i(4, 8); i > 0; i--) { const z = D * r.r(1.7, 6.5), q = across(z) * r.r(.14, .4); lumps.push({ x: r.r(-.6, .6) * across(z), z, r: q, h: q * (kind === 'dunes' ? r.r(.12, .3) : r.r(.25, .62)), wide: r.r(1, 2.2) }); }
-    const cw = X * r.r(.75, .98), ch = high * r.r(.6, 1.25) + y0, dune = kind === 'dunes' ? high * r.r(.1, .2) : high * .035, grain = r.r(120, 260), far = D * 11;
+    for (let i = r.i(4, 8); i > 0; i--) { const z = D * r.r(1.7, 6.5), q = across(z) * r.r(.14, .4); lumps.push({ x: r.r(-.6, .6) * across(z), z, r: q, h: q * (kind === 'dunes' ? r.r(.12, .3) : kind === 'pan' ? r.r(.05, .16) : r.r(.25, .62)), wide: r.r(1, 2.2) }); }
+    const cw = X * r.r(.75, .98), ch = high * r.r(.6, 1.25) + y0, dune = kind === 'dunes' ? high * r.r(.1, .2) : kind === 'pan' ? high * .006 : high * .035, grain = r.r(120, 260), far = D * 11;
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
 
     const last = { rock: 0 };
@@ -584,7 +680,7 @@ const Brutalism = (() => {
       const wob = N.fbm(x / R * 1.6, z / R * 1.6, 4) - .5, near = step(D * .08, D * .45, z);
       let ramp = y0 * step(D * .3, Math.max(D * .45, D - Z * 1.15), z);
       if (z < D) ramp = Math.min(ramp, eye * .5 + Math.max(0, y0 - eye * .5) * z / D); // stay below the viewer
-      const d = N.fbm((x + z * .35) / grain / 1.5, z / grain * 1.2 + wob * .5, 2), soft = 2.6 * d * d * dune * near + N.n(x / 34, z / 34) * 1.8 * near; // rounded crests: sharp ones snag on the grid
+      const d = N.fbm((x + z * .35) / grain / 1.5, z / grain * 1.2 + wob * .5, 2), soft = 2.6 * d * d * dune * near + N.n(x / 34, z / 34) * (kind === 'pan' ? .3 : 1.8) * near; // rounded crests: sharp ones snag on the grid
       let rock = 0;
       for (const L of lumps) {
         const a = (x - L.x) / (L.r * L.wide), b = (z - L.z) / L.r; if (a * a + b * b > 1.7) continue;
@@ -615,6 +711,7 @@ const Brutalism = (() => {
     const nx = 448, nz = 384, z0 = Math.max(4, Math.min(cam.D * .07, cam.eye * cam.F / (H - cam.HY) * .7)), q = Math.log(land.far / z0), half = W / cam.F * .5 * 1.45;
     const P = new Float64Array((nx + 1) * (nz + 1) * 3), Q = new Float32Array(P.length), stone = new Float32Array((nx + 1) * (nz + 1)), id = (i, j) => j * (nx + 1) + i;
     for (let j = 0; j <= nz; j++) { const z = z0 * Math.exp(q * j / nz); for (let i = 0; i <= nx; i++) { const k = id(i, j) * 3, x = (i / nx * 2 - 1) * half * z; P[k] = x; P[k + 1] = land.height(x, z); stone[k / 3] = land.last.rock * .3 + .7; P[k + 2] = z; } }
+    for (let pass = 0; pass < 5; pass++) { const O = new Float32Array((nx + 1) * (nz + 1)); for (let k = 0; k < O.length; k++) O[k] = P[k * 3 + 1]; for (let j = 2; j < nz - 1; j++) { const z = P[id(0, j) * 3 + 2], dz = z * q / nz, near = clamp((cam.D * .85 - z) / (cam.D * .15)); if (!near) break; for (let i = 0; i <= nx; i++) { const k = id(i, j), a = O[k - nx - 1], b = O[k + nx + 1], c = O[k], s = clamp((Math.max(Math.abs(a - c), Math.abs(b - c)) / dz - .5) * 1.5) * near; if (s) P[k * 3 + 1] = c + ((a + b) / 2 - c) * s * .8; } } }
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
       const l = id(Math.max(0, i - 1), j) * 3, r = id(Math.min(nx, i + 1), j) * 3, n = id(i, Math.max(0, j - 1)) * 3, f = id(i, Math.min(nz, j + 1)) * 3;
       const ax = P[r] - P[l], ay = P[r + 1] - P[l + 1], bx = P[f] - P[n], by = P[f + 1] - P[n + 1], bz = P[f + 2] - P[n + 2];
@@ -622,6 +719,7 @@ const Brutalism = (() => {
     }
     for (let pass = 0; pass < 5; pass++) { const O = Q.slice(); for (let j = 1; j < nz; j++) for (let i = 1; i < nx; i++) { const k = id(i, j) * 3; let l = 0; for (let a = 0; a < 3; a++) { const o = k + a; Q[o] = O[o] * 2 + O[o - 3] + O[o + 3] + O[o - (nx + 1) * 3] + O[o + (nx + 1) * 3]; l += Q[o] * Q[o]; } l = Math.sqrt(l) || 1; for (let a = 0; a < 3; a++) Q[k + a] /= l; } }
     for (let pass = 0; pass < 2; pass++) for (let j = 0; j <= nz; j++) { const row = Q.slice(id(0, j) * 3, id(nx, j) * 3 + 3); for (let i = 0; i <= nx; i++) { let x = 0, y = 0, z = 0; for (let o = Math.max(0, i - 4), e = Math.min(nx, i + 4); o <= e; o++) { x += row[o * 3]; y += row[o * 3 + 1]; z += row[o * 3 + 2]; } const l = Math.hypot(x, y, z) || 1; Q.set([x / l, y / l, z / l], id(i, j) * 3); } }
+    for (let pass = 0; pass < 6; pass++) { const O = stone.slice(); for (let j = 1; j < nz; j++) for (let i = 3; i < nx - 2; i++) { const k = id(i, j); stone[k] = (O[k] * 2 + O[k - 3] + O[k + 3] + O[k - nx - 1] + O[k + nx + 1]) / 6; } }
     for (let i = 0; i < stone.length; i++) for (let a = 0; a < 3; a++) Q[i * 3 + a] *= stone[i]; // a normal's length says whether this is rock or sand
     const v = new Float32Array(nx * nz * 18), vn = new Float32Array(v.length); let t = 0;
     const put = k => { k *= 3; for (let a = 0; a < 3; a++) { v[t] = P[k + a]; vn[t++] = Q[k + a]; } };
@@ -635,9 +733,9 @@ const Brutalism = (() => {
 
   // ---------------------------------------------------------------- scene
   function compose(seed, force) {
-    const plan = stream(seed, 'plan'), m = new Mesh();
-    const drawn = plan.pick(Object.keys(heroes)), kind = heroes[force] ? force : drawn;
-    const frontal = plan.yes(kind === 'ziggurat' || kind === 'gate' ? .4 : .12);
+    const plan = stream(seed, 'plan'), m = new Mesh(); m.law = rules(seed);
+    const drawn = plan.pick(Object.keys(heroes)), order = stream(seed, 'order'), formal = order.yes(.17), upright = ['gate', 'ziggurat', 'hall', 'hall', 'inverted'], axial = order.pick(upright), kind = heroes[force] ? force : formal && !upright.includes(drawn) ? axial : drawn;
+    const frontal = plan.yes(kind === 'ziggurat' || kind === 'gate' ? .4 : .12) || formal;
     const yaw = frontal ? 0 : plan.sign() * plan.r(.28, .72);
     m.at(0, 0, 0, yaw);
     heroes[kind](m, stream(seed, 'hero'));
@@ -646,12 +744,14 @@ const Brutalism = (() => {
 
     // One building is a model; several grown together are a place.
     const c = stream(seed, 'complex'), local = (x, z) => [x * Math.cos(yaw) + z * Math.sin(yaw), z * Math.cos(yaw) - x * Math.sin(yaw)];
-    const second = c.pick(Object.keys(heroes).filter(k => k !== kind && k !== 'wall' && k !== 'mall')), side = c.sign();
+    const second = c.pick(Object.keys(heroes).filter(k => k !== kind && k !== 'wall' && !['pavilion', 'hall', 'works'].includes(k))), side = c.sign();
     const annex = (name, s, k, out, back) => { const [x, z] = local(s * X * out, Z * back); m.at(x, 0, z, yaw + c.pick([0, 0, Math.PI / 2]), k); heroes[name](m, c); };
-    if (c.yes(.8)) annex(second, side, c.r(.4, .72), c.r(.8, 1.15), c.r(.5, 1.3));
-    if (c.yes(.45)) annex(c.pick(['massif', 'drums', 'slabs', 'ziggurat']), -side, c.r(.3, .5), c.r(.9, 1.3), c.r(-.2, 1));
+    if (formal) for (const s of [-1, 1]) { const twin = stream(seed, 'twin'), [x, z] = local(s * X * 1.42, Z * .25), k = twin.r(.38, .55); m.at(x, 0, z, yaw, k); heroes[second](m, twin); } // the same one, twice
+    else if (order.yes(.13)) { const [x, z] = local(-side * X * 1.12, -Z * .75); m.at(x, 0, z, yaw, .2); heroes[kind](m, stream(seed, 'hero')); } // the building, beside itself
+    if (!formal && c.yes(.55)) annex(second, side, c.r(.4, .72), c.r(.8, 1.15), c.r(.5, 1.3));
+    if (!formal && c.yes(.22)) annex(c.pick(['massif', 'drums', 'slabs', 'ziggurat']), -side, c.r(.3, .5), c.r(.9, 1.3), c.r(-.2, 1));
     m.at(0, 0, 0, yaw);
-    if (c.yes(.65)) mass(m, c, side * X * c.r(.2, .6), BASE, Z * c.r(.5, 1), X * c.r(1.8, 3), c.r(26, 60), Z * .5, .98, .8);
+    if (!formal && c.yes(.45)) mass(m, c, side * X * c.r(.2, .6), BASE, Z * c.r(.5, 1), X * c.r(1.8, 3), c.r(26, 60), Z * .5, .98, .8);
 
     // Lens: vertical-shift camera, so verticals stay vertical.
     const view = plan.f(), F = W * plan.r(.8, 1.25), y0 = high * (plan.yes(.65) ? plan.r(.06, .3) : 0);
@@ -667,17 +767,20 @@ const Brutalism = (() => {
     for (let i = 0; i < m.v.length; i += 3) { R = Math.max(R, Math.hypot(m.v[i], m.v[i + 2])); m.v[i + 2] += D; m.v[i] += cx; }
     R = Math.min(R, Math.max(X, Z) * 1.3);
 
+    // Restraint: beyond the building and the land, a scene gets one more idea at most.
+    const accent = formal ? 'monument' : stream(seed, 'accent').pick(['none', 'none', 'none', 'none', 'none', 'outlier', 'outlier', 'outlier', 'googie', 'oddity', 'oddity', 'shards', 'poles', 'monoliths', 'near']);
     const land = landscape(seed, { cx, D, X, Z, R, high, y0, eye, F, yaw }), ground = land.height;
     const level = (x, z, q) => { const g = [ground(x - q, z), ground(x + q, z), ground(x, z - q), ground(x, z + q)]; return Math.max(...g) - Math.min(...g) < q * .7; };
+    const lots = []; // ground already spoken for
     // Set something on the land, dug in on its uphill side.
     const settle = (x, z, turn, k, foot = 40) => { const q = foot * k, g = [ground(x, z), ground(x - q, z), ground(x + q, z), ground(x, z + q), ground(x, z - q)], low = Math.min(...g);
       m.at(x, low, z, turn, k); return Math.max(...g) - low < q * 1.3; }; // false: too steep to build on
 
     // The town at its feet: small, many, and mostly on the near side.
-    for (let i = c.i(12, 30); i > 0; i--) {
-      const u = c.r(-1.5, 1.5), front = Math.abs(u) > 1.05 ? c.r(-1.2, .8) : -c.r(1.02, 1.4), k = c.r(.1, .3) * (c.yes(.12) ? 1.8 : 1), [x, z] = local(u * X, front * Z);
-      if (!settle(x + cx, z + D, yaw + c.pick([0, 0, 0, Math.PI / 2, .4]), k)) continue;
-      minor[c.pick(['block', 'block', 'block', 'heap', 'dome', 'vault', 'pylon', 'pylon', 'tower'])](m, c, 1);
+    for (let i = formal ? 0 : c.pick([0, 0, 0, 3, 4, 6]), all = i, sort = c.pick(['block', 'dome', 'pylon', 'vault', 'tower']), size = c.r(.18, .32), from = c.r(-.9, .1), pace = c.pick([.16, .22, .3]); i > 0; i--) {
+      const u = from + (all - i) * pace, front = -1.1, k = size, [x, z] = local(u * X, front * Z);
+      if (!settle(x + cx, z + D, yaw, k)) continue;
+      minor[sort](m, stream(seed, 'minor'), 1);
     }
     // Neighbours are placed by where they land in the picture.
     const r = stream(seed, 'neighbours'), taken = [[cx, D, R * .8]];
@@ -686,18 +789,18 @@ const Brutalism = (() => {
       if (taken.some(([a, b, q]) => Math.hypot(a - x, b - z) < q + 50 * k)) return;
       taken.push([x, z, 45 * k]); if (settle(x, z, frontal ? 0 : yaw + r.pick([0, 0, .5, -.4]), k)) minor[type](m, r, 1);
     };
-    for (let i = r.i(5, 14); i > 0; i--) place(r.r(-.05, 1.05), D * r.r(.6, 1.7), r.r(.12, .4), r.pick(['block', 'block', 'heap', 'dome', 'vault', 'pylon']));
-    for (let i = r.i(2, 7); i > 0; i--) place(r.r(0, 1), D * r.r(2.2, 5), r.r(.8, 2), r.pick(['pylon', 'tower', 'heap', 'block']));
+    for (let i = formal ? 0 : r.i(0, 2); i > 0; i--) place(r.r(-.05, 1.05), D * r.r(1.1, 1.8), r.r(.12, .4), r.pick(['block', 'block', 'heap', 'dome', 'vault', 'pylon']));
+    for (let i = r.i(0, 3); i > 0; i--) place(r.r(0, 1), D * r.r(2.2, 5), r.r(.8, 2), r.pick(['pylon', 'tower', 'heap', 'block']));
     // Someone always builds on the summit.
-    for (const L of land.lumps) if (r.yes(.4)) { const k = L.r / 900 + .12; let best = [L.x, L.z, -1]; for (let j = 0; j < 24; j++) { const x = L.x + r.r(-.4, .4) * L.r, z = L.z + r.r(-.4, .3) * L.r, h = ground(x, z); if (h > best[2]) best = [x, z, h]; } if (settle(best[0], best[1], yaw, k, 22)) minor[r.pick(['pylon', 'block', 'heap'])](m, r, 1); }
+    for (const L of land.lumps) if (r.yes(.12)) { const k = L.r / 900 + .12; let best = [L.x, L.z, -1]; for (let j = 0; j < 24; j++) { const x = L.x + r.r(-.4, .4) * L.r, z = L.z + r.r(-.4, .3) * L.r, h = ground(x, z); if (h > best[2]) best = [x, z, h]; } if (settle(best[0], best[1], yaw, k, 22)) minor[r.pick(['pylon', 'block', 'heap'])](m, r, 1); }
 
     // A processional line of monoliths: the cheapest way to say "enormous".
-    if (r.yes(.4)) {
+    if (accent === 'monoliths') {
       const n = r.i(6, 11), k = r.r(.1, .2), sides = frontal ? [-1, 1] : [r.sign()], lane = R * r.r(.22, .4), far = D - R * .95, near = Math.max(70, D * .22);
       for (const s of sides) for (let i = 0; i < n && far > near * 1.4; i++) { const u = i / (n - 1); settle(cx * u + s * lane, near + (far - near) * u, 0, k, 10); m.box(0, BASE, 0, 26, 120, 20, { tw: .8, td: .8 }); }
     }
     // Something close, cropped by the frame: a stack of unlike blocks, so it reads as a building.
-    if (r.yes(.2)) {
+    if (accent === 'near') {
       const s = r.sign(), z = D * r.r(.26, .4), w = W * z / F * r.r(.1, .17), x = s * (W * z / F / 2 - w * r.r(.05, .4)), all = (HY / F * z + eye) * r.r(.4, 1.05);
       settle(x, z, frontal ? s * .3 : yaw, 1, w / 2); let y = BASE, k = 1;
       for (let i = 0, n = r.i(3, 5); i < n; i++) { const h = all / n * r.r(.7, 1.3); if (i % 2) m.box(0, y, 0, w * k * r.r(1.08, 1.3), h * .3, w * k * 1.2); const e = i % 2 ? h * .3 : 0; m.box(0, y + e, 0, w * k, h - e, w * k, r.yes(.3) ? { tw: 1.12, td: 1.12 } : {}); y += h; k *= r.r(.8, 1); }
@@ -706,7 +809,7 @@ const Brutalism = (() => {
 
     // Bridges, struts, wires and the unexplained.
     const e = stream(seed, 'dressing'), world = (x, z) => { const [a, b] = local(x, z); return [a + cx, b + D]; }, thread = z => Math.max(.05, .8 * z / (F * 6));
-    if (e.yes(.5)) { // a bridge from the building to a cliff, or to a tower of its own
+    if (!formal && e.yes(.28)) { // a bridge from the building to a cliff, or to a tower of its own
       const s = e.sign(), y = high * e.r(.16, .4), z = Z * e.r(-.2, .2), wide = e.r(9, 17), from = 0, most = X * e.r(1.9, 2.8), kind = e.i(0, 2); let to = most, cliff = false;
       for (let x = X * 1.15; x < most; x += 5) if (ground(...world(s * x, z)) > y0 + y + 3 && ground(...world(s * (x + 16), z)) > y0 + y + 3) { to = x + 26; cliff = true; break; }
       m.at(cx, y0, D, yaw); m.box(s * (from + to) / 2, y - 6, z, to - from, 6, wide); for (const q of [-1, 1]) m.box(s * (from + to) / 2, y, z + q * wide * .48, to - from, 2.2, .8);
@@ -716,19 +819,24 @@ const Brutalism = (() => {
       else { const x = (X * 1.05 + to) / 2, g = foot(x), t = y + (to - from) * .28; for (const q of [-1, 1]) m.box(s * x, g, z + q * wide * .62, 5, t - g, 4, { tw: .7 }); m.box(s * x, t - 8, z, 4, 5, wide * 1.3); m.mat = 4; for (const q of [-1, 1]) for (let i = 1; i < 8; i++) for (const o of [-1, 1]) m.wire([s * x, t - 3 - i, z + q * wide * .6], [s * (x + o * (to - from) * .06 * i), y + 1, z + q * wide * .5], 0, thread(D)); m.mat = 0; }
       if (!cliff) { const g = foot(to); mass(m, e, s * to, g, z, wide * 2.4, y * e.r(1.3, 2) - g, wide * 2.4, .9, .9, 1); }
     }
-    if (['massif', 'drums', 'ziggurat', 'orb'].includes(kind) && e.yes(.45)) { // flying buttresses
+    if (['massif', 'drums', 'ziggurat', 'orb'].includes(kind) && e.yes(.28)) { // flying buttresses
       const n = e.i(3, 5), h = high * e.r(.2, .34); m.at(cx, y0, D, yaw);
       for (const s of [-1, 1]) for (let i = 0; i < n; i++) { const z = ((i + .5) / n - .5) * Z * 1.3 - Z * .1, a = X * 1.22, b = X * .55, [gx, gz] = world(s * a, z), g = Math.min(0, ground(gx, gz) - y0) - 6; if (ground(gx, gz) - y0 > h * .6) continue;
         m.box(s * a, g, z, 9, h * .72 - g, 8, { tw: .8 }); m.box(s * a, h * .72, z, 6, h * .22, 6, { tw: .1, td: .1 }); m.group(() => { let p = null; for (let k = 0; k <= 10; k++) { const t = k / 10, q = [s * (a + (b - a) * t), h * (.62 + .62 * Math.sin(t * Math.PI / 2)), z]; if (p) m.beam(p, q, 5, 7); p = q; } }); }
     }
-    for (let i = e.pick([0, 0, 1, 1, 1, 2]), last = ''; i > 0; i--) {
+    if (accent === 'shards') { // something has come out through the wall
+      const s = e.sign(), b = [s * X * e.r(.35, .75), high * e.r(.3, .62), -Z * e.r(.35, .7)], n = e.i(9, 18), ends = [], len = high * e.r(.25, .42); m.at(cx, y0, D, yaw);
+      m.plain(() => { for (let i = 0; i < n; i++) { const a = e.r(-.5, .9) * Math.PI / 2, t = e.r(-1.2, 1.2), l = len * e.r(.4, 1), o = [b[0] + e.r(-.12, .12) * len, b[1] + e.r(-.3, .3) * len, b[2] + len * .2], q = [o[0] + (Math.sin(t) * Math.cos(a) + s * .3) * l, o[1] + Math.sin(a) * l, o[2] - Math.cos(t) * Math.cos(a) * l]; m.beam(o, q, len * e.r(.06, .3), len * e.r(.015, .05), e.r(.05, .45)); ends.push(q); } });
+      m.as(4, () => { for (let i = 0; i < ends.length; i += 2) { const q = ends[i]; m.wire(q, i % 4 ? [q[0] + s * len * .5, -4, q[2] - len * .3] : [b[0] - s * len * .4, b[1] + len * .8, b[2] + len * .4], 0, thread(D)); } });
+    }
+    for (let i = accent === 'oddity' ? 1 : 0, last = ''; i > 0; i--) {
       const name = e.pick(Object.keys(oddities).filter(v => v !== last)), z = D * e.r(.72, 1.25), sx = e.yes(.5) ? e.r(.08, .32) : e.r(.68, .92), x = (sx - .5) * W * z / F, q = W * z / F * e.r(.035, .1); last = name;
       if (settle(x, z, yaw * .6 + e.r(-.3, .3), 1, q * .5)) oddities[name](m, e, q);
     }
     m.at(0, 0, 0, 0); const tips = m.tips.map(i => [m.v[i], m.v[i + 1] - 1.5, m.v[i + 2]]).filter(p => p[2] > 20 && p[2] < D * 2.2); // tops of the masts
     m.mat = 4;
-    for (let i = 0, n = 0; i < tips.length && n < 26; i++) for (let j = i + 1; j < tips.length && n < 26; j++) { const p = tips[i], q = tips[j], d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); if (d > 14 && d < high * 1.1 && e.yes(.5)) { m.wire(p, q, d * e.r(.05, .16), thread((p[2] + q[2]) / 2)); n++; } }
-    if (e.yes(.5)) { // a line of poles, bringing in the current, or taking it away
+    for (let i = 0, n = 0; i < tips.length && n < 7; i++) for (let j = i + 1; j < tips.length && n < 7; j++) { const p = tips[i], q = tips[j], d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); if (d > 14 && d < high * 1.1 && e.yes(.5)) { m.wire(p, q, d * e.r(.05, .16), thread((p[2] + q[2]) / 2)); n++; } }
+    if (accent === 'poles') { // a line of poles, bringing in the current, or taking it away
       const s = e.sign(), n = e.i(6, 10), h = e.r(13, 21), z0 = Math.max(60, D * .2), a = [s * W * z0 / F * e.r(.2, .42), z0], b = world(s * X * e.r(.5, 1.1), -Z * .9), bend = s * D * e.r(0, .16); let was = null;
       for (let i = 0; i < n; i++) {
         const t = Math.pow(i / (n - 1), 1.15), x = a[0] + (b[0] - a[0]) * t + bend * Math.sin(t * Math.PI), z = a[1] + (b[1] - a[1]) * t, g = ground(x, z); if (was && Math.abs(g - was[0][1] + h * .86) > 14 || !level(x, z, 6)) { was = null; continue; } m.mat = 0; m.at(x, g, z, 0);
@@ -741,7 +849,7 @@ const Brutalism = (() => {
 
     // Boulders: heaped on granite, scattered at the foot of anything else.
     const b = stream(seed, 'boulders'); m.mat = 1;
-    const drop = (x, z, q, lift, fine = 7) => { const g = [ground(x, z), ground(x - q, z), ground(x + q, z), ground(x, z - q), ground(x, z + q)], low = Math.min(...g); if (Math.max(...g) - low > q * (fine > 7 ? 1 : 1.7)) return; m.at(x, low + q * lift, z, b.r(0, 3)); m.boulder(b, q, fine); };
+    const drop = (x, z, q, lift, fine = 7) => { if (lots.some(v => Math.hypot(v[0] - x, v[1] - z) < v[2] / 2 + q) || formal && Math.abs(x - cx) < X && z > D - Z * 4 && z < D) return; const g = [ground(x, z), ground(x - q, z), ground(x + q, z), ground(x, z - q), ground(x, z + q)], low = Math.min(...g); if (Math.max(...g) - low > q * (fine > 7 ? 1 : 1.25)) return; m.at(x, low + q * Math.min(lift, .9) * .55 - q * .2, z, b.r(0, 3)); m.boulder(b, q, fine); };
     if (land.kind === 'granite') {
       for (let i = b.i(24, 38); i > 0; i--) {
         const L = b.yes(.8) ? land.lumps[Math.floor(b.f() * Math.min(3, land.lumps.length))] : b.pick(land.lumps), a = b.r(Math.PI * .95, Math.PI * 2.05), e = L.r * b.r(.35, 1.05);
@@ -750,11 +858,11 @@ const Brutalism = (() => {
         for (let j = b.i(5, 11), n = j; j > 0; j--) drop(px + b.r(-2.4, 2.4) * q, pz + b.r(-1.6, 1.6) * q, q * b.r(.4, 1.1), j < n * .3 ? b.r(.9, 1.4) : b.r(.1, .5));
       }
     }
-    for (let i = b.i(20, 60); i > 0; i--) { const z = D * b.r(.2, 1.3), x = b.r(-.55, .55) * W * z / F, q = b.r(.8, 3.4) * (b.yes(.15) ? 2 : 1); if (Math.hypot(x, z) > 40) drop(x, z, q, .25, 10); }
+    for (let i = formal ? 0 : b.pick([0, 0, 2, 4, 7, 12]); i > 0; i--) { const z = D * b.r(.25, 1.3), x = b.r(-.55, .55) * W * z / F, q = b.r(1, 4) * (b.yes(.2) ? 2 : 1); if (Math.hypot(x, z) > 40) drop(x, z, q, .25, 10); }
 
     // A road, laid slab by slab along a spline from the viewer to the door.
-    const w = stream(seed, 'road'), lamp = w.i(0, 2), lots = [], [gx, gz] = local(0, -Z * 1.04), end = [gx + cx, gz + D], road = []; m.mat = 0;
-    if (end[1] > 90 && w.yes(.8)) {
+    const w = stream(seed, 'road'), lamp = accent === 'googie' && w.yes(.4) ? 1 : 0, [gx, gz] = local(0, -Z * 1.04), end = [gx + cx, gz + D], road = []; m.mat = 0;
+    if (end[1] > 90 && !formal && w.yes(.8)) {
       const z0 = Math.max(7, eye * F / (H - HY) * .45), wide = w.r(9, 17); let at, gentle = 1e9;
       for (let k = 0; k < 12 && gentle > .22; k++) { // survey a few routes and keep the gentlest
         const s = w.sign(), a = [s * z0 * W / F * w.r(.05, .4), z0], b = [a[0] + s * w.r(-.2, .5) * D * .4, z0 + (end[1] - z0) * .45], c = [end[0] - s * D * w.r(0, .3), z0 + (end[1] - z0) * .72];
@@ -764,55 +872,66 @@ const Brutalism = (() => {
       }
       if (gentle < .4) {
       let len = 0; for (let i = 0; i < 40; i++) { const p = at(i / 40), q = at((i + 1) / 40); len += Math.hypot(p[0] - q[0], p[1] - q[1]); }
-      const n = Math.min(110, Math.round(len / 8)), rim = i => { const t = i / n, p = at(t), q = at(t + .002), d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = (q[1] - p[1]) / d * wide / 2, nz = -(q[0] - p[0]) / d * wide / 2; return [p, [p[0] - nx, p[1] - nz], [p[0] + nx, p[1] + nz], Math.max(ground(p[0], p[1]), ground(p[0] - nx, p[1] - nz), ground(p[0] + nx, p[1] + nz)) + .35]; };
+      const n = Math.min(110, Math.round(len / 8)); let grade = Array.from({ length: n + 2 }, (_, i) => { const p = at(i / n); return Math.max(ground(p[0], p[1]), ground(p[0] - wide / 2, p[1]), ground(p[0] + wide / 2, p[1])); });
+      const ground0 = grade.slice(); for (let k = 0; k < 40; k++) grade = grade.map((v, i) => Math.max(ground0[i], ((grade[i - 1] ?? v) + v * 2 + (grade[i + 1] ?? v)) / 4));
+      const rim = i => { const t = i / n, p = at(t), q = at(t + .002), d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = (q[1] - p[1]) / d * wide / 2, nz = -(q[0] - p[0]) / d * wide / 2; return [p, [p[0] - nx, p[1] - nz], [p[0] + nx, p[1] + nz], grade[i] + .35]; };
       m.at(0, 0, 0, 0);
       for (let i = 0; i < n; i++) {
         const p = rim(i), q = rim(i + 1); road.push([...p[0], wide]); m.begin();
         const A = [p[1][0], p[3], p[1][1]], B = [p[2][0], p[3], p[2][1]], C = [q[2][0], q[3], q[2][1]], E = [q[1][0], q[3], q[1][1]], low = v => [v[0], v[1] - 4, v[2]];
         m.quad(A, B, C, E); m.quad(A, E, low(E), low(A)); m.quad(B, C, low(C), low(B)); m.quad(A, B, low(B), low(A));
-        if (i % 4 === 2) for (const v of [A, B]) { m.at(v[0], v[1], v[2], Math.atan2(q[0][1] - p[0][1], p[0][0] - q[0][0]) + (v === A ? Math.PI / 2 : -Math.PI / 2));
-          if (lamp === 0) m.box(0, -2, 0, .9, 5.4, .9, { tw: .8, td: .8 }); else m.plain(() => { if (lamp === 1) { m.tube([0, -1, 0], [0, 6.2, 0], .16, .1, 8); m.as(5, () => m.orb(0, 6.9, 0, .8, 20)); } else { m.tube([0, -1, 0], [0, 8, 0], .18, .12, 8); m.beam([0, 8, 0], [0, 8.7, -3.4], .22, .22); m.as(5, () => m.box(0, 8.45, -3.6, .7, .3, 1.5)); } });
+        if (i % 8 === 4) for (const v of [A, B]) { m.at(v[0], v[1], v[2], Math.atan2(q[0][1] - p[0][1], p[0][0] - q[0][0]) + (v === A ? Math.PI / 2 : -Math.PI / 2));
+          if (lamp === 0) m.box(0, -2, 0, .9, 5.4, .9, { tw: .8, td: .8 }); else m.plain(() => { m.tube([0, -1, 0], [0, 6.2, 0], .16, .1, 8); m.as(5, () => m.orb(0, 6.9, 0, .8, 20)); });
           m.at(0, 0, 0, 0); }
       }
       }
     }
-    // The subdivision: one model, a few reversed, every lot facing the road.
-    const facing = (x, z, a, b) => Math.atan2(x - a, z - b), high_ = (x, z, q) => Math.max(ground(x, z), ground(x - q, z), ground(x + q, z), ground(x, z - q), ground(x, z + q));
-    if (road.length > 8 && w.yes(.7)) {
-      const model = w.i(0, 4), mixed = w.yes(.25), gap = w.i(3, 4), back = w.r(15, 24);
-      for (let i = 1; i < road.length - 3; i += gap) for (const s of [-1, 1]) {
-        const [x, z, q] = road[i], [a, b] = road[i + 1], l = Math.hypot(a - x, b - z) || 1, X1 = x + s * (b - z) / l * (q / 2 + back), Z1 = z - s * (a - x) / l * (q / 2 + back);
-        if (Z1 < Math.max(34, eye * F / (H - HY) * .9) || Math.hypot(X1 - cx, Z1 - D) < Math.max(X, Z) * .75 || !level(X1, Z1, 8) || lots.some(v => Math.hypot(v[0] - X1, v[1] - Z1) < 19) || road.some(v => Math.hypot(v[0] - X1, v[1] - Z1) < q / 2 + 9)) continue;
-        lots.push([X1, Z1, 24]); m.at(X1, high_(X1, Z1, 6), Z1, facing(X1, Z1, x, z)); house(m, w, mixed ? w.i(0, 4) : model);
-        if (w.yes(.4)) { m.at(X1 + (x - X1) * .5, ground(X1 + (x - X1) * .5, Z1 + (z - Z1) * .5) + .1, Z1 + (z - Z1) * .5, facing(X1, Z1, x, z) + Math.PI / 2); car(m, w, w.yes(.6) ? 6 : 0); }
-      }
+    // Now and then, one thing from a more optimistic future.
+    if (accent === 'googie') {
+      const z = D * w.r(.45, .95), s = w.sign(), x = s * W * z / F * w.r(.16, .4), q = z * w.r(.1, .17), what = w.i(0, 3);
+      if (level(x, z, 10) && Math.hypot(x - cx, z - D) > R * .5) { settle(x, z, -s * w.r(0, .5), 1, 5); lots.push([x, z, q * .5]); googie[what](m, w, q); }
     }
-    for (let i = road.length ? w.i(0, 5) : 0; i > 0; i--) { const k = w.i(2, road.length - 3), [x, z, q] = road[k], [a, b] = road[k + 1], l = Math.hypot(a - x, b - z) || 1, s = w.sign(), y = high_(x, z, 1) + .5; m.at(x + s * (b - z) / l * q * .22, y, z - s * (a - x) / l * q * .22, Math.atan2(-(b - z), a - x) + (s < 0 ? Math.PI : 0)); car(m, w, w.yes(.6) ? 6 : 0); }
-    if (kind === 'mall' || w.yes(.16)) { // ample parking
-      const rows = w.i(3, 5), cols = w.i(10, 20); for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const [a, b] = local((j - (cols - 1) / 2) * 4.2, -Z * 1.12 - 14 - i * 11), x = a + cx, z = b + D; if (z < 40 || w.yes(.3) || !level(x, z, 3) || road.some(v => Math.hypot(v[0] - x, v[1] - z) < v[2] / 2 + 4) || lots.some(v => Math.hypot(v[0] - x, v[1] - z) < 14)) continue; m.at(x, ground(x, z) + .1, z, yaw + Math.PI / 2); car(m, w, w.yes(.45) ? 6 : 0); }
-    }
-    if (kind !== 'mall' && w.yes(.3)) { const s = w.sign(), z = D * w.r(.35, .75), x = s * W * z / F * w.r(.14, .4), h = z * w.r(.09, .17); if (level(x, z, 8) && !lots.some(v => Math.hypot(v[0] - x, v[1] - z) < 20)) { settle(x, z, -s * w.r(0, .5), 1, 4); sign(m, w, h); lots.push([x, z, 14]); } }
 
     // Slabs that fell off something, long ago.
-    for (let i = w.i(2, 8); i > 0; i--) { const z = D * w.r(.18, .8), x = w.r(-.5, .5) * W * z / F, q = w.r(3, 11); if (Math.abs(x - cx * z / D) < 14 || lots.some(v => Math.hypot(v[0] - x, v[1] - z) < 20) || Math.abs(ground(x - q, z) - ground(x + q, z)) + Math.abs(ground(x, z - q) - ground(x, z + q)) > q) continue; m.at(x, ground(x, z), z, w.r(0, 3)); m.box(0, -q * .4, 0, q * w.r(.8, 2), q * w.r(.6, 1.1), q * w.r(.25, .7), { sx: q * w.r(-.4, .4), sz: q * w.r(-.2, .2) }); }
+    for (let i = accent === 'none' ? w.pick([0, 0, 0, 1]) : 0; i > 0; i--) { const z = D * w.r(.3, .8), x = w.r(-.5, .5) * W * z / F, q = w.r(3, 11); if (Math.abs(x - cx * z / D) < 14 || lots.some(v => Math.hypot(v[0] - x, v[1] - z) < 20) || Math.abs(ground(x - q, z) - ground(x + q, z)) + Math.abs(ground(x, z - q) - ground(x, z + q)) > q) continue; m.at(x, ground(x, z), z, w.r(0, 3)); m.box(0, -q * .4, 0, q * w.r(.8, 2), q * w.r(.6, 1.1), q * w.r(.25, .7), { sx: q * w.r(-.4, .4), sz: q * w.r(-.2, .2) }); }
 
+    const o3 = stream(seed, 'outliers');
+    if (formal) { // an empty plaza, and the monument on its axis
+      const q = Math.min(high * .2, 46) * order.r(.75, 1.2), [a, b] = local(0, -Z * 1.05 - q * 2.2), x = a + cx, z = b + D, y = Math.max(ground(x, z), ground(x - q * 2, z), ground(x + q * 2, z), ground(x, z - q * 2)); lots.push([x, z, q * 7]);
+      m.at(x, y, z, yaw); m.plain(() => { m.box(0, -70, 0, X * 1.1, 70.8, q * 4.2); for (let i = 0; i < 4; i++) m.box(0, .8 + i * q * .07, 0, q * (2.1 - i * .28), q * .07, q * (1.7 - i * .26)); m.at(x, y + .8 + q * .28, z, yaw); order.pick(memorials)(m, order, q); });
+      m.at(x, y, z, yaw); const n = order.i(3, 6); for (const s of [-1, 1]) for (let i = 0; i < n; i++) m.box(s * (q * 1.7 + i * (X * .75 - q * 1.7) / n), 0, q * 1.5, q * .12, q * .75, q * .12);
+    }
+    for (let i = accent === 'outlier' ? 1 : 0, last = ''; i > 0; i--) {
+      const name = o3.pick(['camp', 'camp', 'reactor', 'mast', 'basin', 'tanks'].filter(v => v !== last)); last = name;
+      for (let t = 0; t < 14; t++) {
+        const z = D * o3.r(.42, 1.35), sx = o3.yes(.5) ? o3.r(.05, .3) : o3.r(.7, .95), x = (sx - .5) * W * z / F, foot = name === 'mast' ? 40 : 34; if (Math.hypot(x - cx, z - D) < X * 1.05 + foot * .6 || lots.some(v => Math.hypot(v[0] - x, v[1] - z) < v[2] / 2 + foot) || road.some(v => Math.hypot(v[0] - x, v[1] - z) < foot + 8)) continue;
+        if (name === 'mast') { for (let j = 0, n = o3.i(6, 14); j < n; j++) { const a = x + (j % 4 - 1.5) * 21 + o3.r(-4, 4), b = z + (Math.floor(j / 4) - 1) * 23 + o3.r(-4, 4); if (b > 40 && level(a, b, 3)) { settle(a, b, o3.r(0, 2), 1, 2); outliers.mast(m, o3); } } }
+        else { const g = [ground(x - foot, z), ground(x + foot, z), ground(x, z + foot), ground(x, z - foot)], lo = Math.min(...g), hi = Math.max(...g); if (hi - lo > 16) continue; m.at(x, Math.max(lo, hi - 5), z, Math.atan2(-x * .5, z) + o3.r(-.35, .35)); m.box(0, -20, name === 'camp' ? 24 : 0, foot * 2.6, 18, foot * 2); outliers[name](m, o3); }
+        lots.push([x, z, foot * 2]); break;
+      }
+    }
+    if (land.kind === 'pan') { // a pier, from when there was something to walk out over
+      const s = road.length ? -Math.sign(road[road.length >> 1][0] - cx * .5) || 1 : o3.sign(), x = cx + s * X * o3.r(.6, 1.1), far = D - Z * .9, near = Math.max(40, D * o3.r(.2, .38)), y = ground(x, far) + o3.r(8, 13), lean = -s * o3.r(.02, .16), at = z => x + (far - z) * lean, clash = road.some(v => v[1] > near - 10 && v[1] < far && Math.abs(at(v[1]) - v[0]) < v[2] / 2 + 9);
+      if (!clash && accent === 'none' && far - near > 60) { m.at(0, 0, 0, 0); m.plain(() => { m.beam([at(far), y, far], [at(near), y, near], 9, 1.3); m.beam([at(near + 16), y, near + 8], [at(near - 12), y, near - 6], 26, 1.3); for (const o of [-4.2, 4.2]) m.beam([at(far) + o, y + 1.6, far], [at(near) + o, y + 1.6, near], .3, .3);
+        for (let z = near; z < far; z += 13) for (const o of [-3.4, 3.4]) { const g = ground(at(z) + o, z) - 2; m.beam([at(z) + o * 1.3, g, z], [at(z) + o, y - .5, z], .9, .9); } }); for (let z = near; z < far; z += 10) lots.push([at(z), z, 12]); }
+    }
     // People, for scale: at the door, on the road, and wandering.
     const f = stream(seed, 'people'); m.mat = 3;
     const crowd = (x, z, n, q) => { for (; n > 0; n--) { const a = x + f.r(-q, q), b = z + f.r(-q, q); if (b < 12) continue; m.at(a, ground(a, b) - .05 + (road.some(p => Math.hypot(p[0] - a, p[1] - b) < p[2] / 2) ? .4 : 0), b, f.r(0, 6)); if (f.yes(.18)) m.k = .62; m.figure(f); } };
-    crowd(end[0], end[1] - 14, f.i(8, 20), 26);
-    for (let i = f.i(4, 9); i > 0 && road.length; i--) { const p = f.pick(road); crowd(p[0], p[1], f.i(1, 4), p[2] * .3); }
-    for (let i = f.i(3, 7); i > 0; i--) { const z = D * f.r(.12, .8); crowd(f.r(-.42, .42) * W * z / F, z, f.i(1, 5), 3); }
+    crowd(end[0], end[1] - 14, f.i(2, 9), 22);
+    for (let i = f.i(0, 3); i > 0 && road.length; i--) { const p = f.pick(road); crowd(p[0], p[1], f.i(1, 4), p[2] * .3); }
+    for (let i = f.pick([0, 0, 1, 1, 2]); i > 0; i--) { const z = D * f.r(.2, .8); crowd(f.r(-.42, .42) * W * z / F, z, f.i(1, 5), 3); }
 
     // Joshua trees and scrub, thickest in front.
     const g = stream(seed, 'plants'), clear = (x, z, q) => z > 12 && !lots.some(v => Math.hypot(v[0] - x, v[1] - z) < v[2] / 2) && !road.some(p => Math.hypot(p[0] - x, p[1] - z) < p[2] / 2 + q), slope = (x, z) => Math.abs(ground(x + 1.5, z) - ground(x - 1.5, z)) + Math.abs(ground(x, z + 1.5) - ground(x, z - 1.5)), z1 = Math.max(16, eye * F / (H - HY)); m.mat = 2;
     const sow = (n, reach, fn) => { for (; n > 0; n--) { const z = z1 * .9 + Math.pow(g.f(), 1.7) * (D * reach - z1 * .9), x = g.r(-.56, .56) * W * z / F; if (z > z1 * .8 && clear(x, z, 2) && slope(x, z) < 2.2) { m.at(x, ground(x, z), z, g.r(0, 6), g.r(.75, 1.35)); fn(); } } };
-    sow(g.yes(.75) ? g.i(12, 44) : g.i(0, 5), .95, () => m.joshua(g));
-    sow(g.i(90, 260), .8, () => { m.begin(); m.burst(g, [0, -.1, 0], g.r(.5, 1.3), 16, .15); });
+    sow(formal ? 0 : g.pick([0, 0, 0, 1, 2, 3, 5, 9]), .95, () => m.joshua(g));
+    sow(formal ? 0 : g.pick([0, 0, 12, 25, 50]), .8, () => { m.begin(); m.burst(g, [0, -.1, 0], g.r(.5, 1.3), 16, .15); });
 
     // Sun: from one side, usually over the viewer's shoulder.
     const u = stream(seed, 'sun'), suns = [];
     for (let i = 0; i < 5; i++) { const az = u.sign() * u.r(.55, 1.25), back = u.yes(.12) ? 1 : -1, el = u.r(.38, .78); suns.push([Math.sin(az) * Math.cos(el), Math.sin(el), back * Math.cos(az) * Math.cos(el)]); }
-    return { mesh: m, land, kind, F, HY, eye, D, y0, suns, houses: lots.length, road: road.length };
+    return { mesh: m, land, kind, F, HY, eye, D, y0, suns, formal, accent, law: m.law, road: road.length };
   }
 
   // ---------------------------------------------------------------- tracing
@@ -892,7 +1011,7 @@ const Brutalism = (() => {
 
     // Each concrete face gets a formwork grid whose spacing suits the size it is drawn at,
     // and some get openings.
-    const F = sc.F * scale, pen = Math.max(.6, scale / 6), pu = new Float32Array(n), pv = new Float32Array(n), skin = new Uint8Array(n), door = new Float32Array(n), r = stream(seed, 'skins'), skins = [], doors = [];
+    const F = sc.F * scale, pen = Math.max(.6, scale / 6), pu = new Float32Array(n), pv = new Float32Array(n), skin = new Uint8Array(n), door = new Float32Array(n), lift = new Float32Array(n), r = stream(seed, 'skins'), skins = [], doors = [];
     for (let o = 0; o <= m.id; o++) { skins.push(r.f()); doors.push(r.f()); }
     const pitch = (base, ppm, size) => { let p = base; while (p * ppm < 12 * pen) p *= 2; return p > size * .55 ? 0 : p; };
     // Half-width of each flat face, so its grid divides it evenly and nothing is cut at a corner.
@@ -910,8 +1029,8 @@ const Brutalism = (() => {
       const face = smooth[i] ? 1 : Math.max(.12, Math.abs(nx * cx + ny * (cy - sc.eye) + nz * cz) / d / (Math.hypot(nx, nz) || 1));
       pu[i] = pitch(4.5, ppm * face, Math.max(sx, sz)); pv[i] = pitch(3, ppm, sy);
       if (pu[i] && !smooth[i]) { const w = span.get(side(i)) * 2; pu[i] = w / Math.max(1, Math.round((w / pu[i] - 1) / 2) * 2 + 1); }
-      const q = skins[o], big = Math.min(sy, Math.max(sx, sz)) > 18; if (big && pu[i] && pv[i]) skin[i] = q < .18 ? 1 : q < .28 ? 2 : q < .37 ? 3 : q < .45 ? 4 : q < .52 ? 5 : 0;
-      if (big && !smooth[i] && doors[o] < .6 && span.get(side(i)) > 11 && Math.abs(box[b + 1] - sc.y0) < 9) door[i] = Math.min(sy * .5, 11 + doors[o] * 18);
+      const q = skins[o], big = Math.min(sy, Math.max(sx, sz)) > 18; if (big && pu[i] && pv[i]) skin[i] = q < .3 ? sc.law.skins[0] : q < .42 ? sc.law.skins[1] : 0;
+      if (big && !smooth[i] && doors[o] < .6 && span.get(side(i)) > 11 && Math.abs(box[b + 1] - sc.y0) < 9) { door[i] = Math.min(sy * .5, 11 + doors[o] * 18); if (sy > 60 && doors[o] < .06) lift[i] = sy * (.3 + doors[o] * 4); }
     }
 
     // Take the first sun that actually reaches the building past the hills.
@@ -955,7 +1074,7 @@ const Brutalism = (() => {
         discs.push([x, y, r, 1, phase * q.r(.9, 1.1)]);
       }
     }
-    return { ...sc, mesh: null, sun, scale, pen, F, HY: sc.HY * scale, W: W * scale, H: H * scale, g, l, obj, smooth, mats, box, pu, pv, skin, door, count: n, rules, discs: discs.map(q => [q[0] * scale, q[1] * scale, q[2] * scale, q[3], q[4]]) };
+    return { ...sc, mesh: null, sun, scale, pen, F, HY: sc.HY * scale, W: W * scale, H: H * scale, g, l, obj, smooth, mats, box, pu, pv, skin, door, lift, count: n, rules, discs: discs.map(q => [q[0] * scale, q[1] * scale, q[2] * scale, q[3], q[4]]) };
   }
 
   const hash = (x, y) => { let h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
@@ -965,7 +1084,7 @@ const Brutalism = (() => {
 
   // Draw rows top..bottom. A few spare rows either side let lines cross strip edges.
   function band(P, top, bottom) {
-    const { F, HY, eye, D, sun, g, l, obj, smooth, mats, box, pu, pv, skin, door, count, W, H, pen, y0: level, land } = P, M = Math.ceil(9 * Math.max(1, pen)), NZ = land.N;
+    const { F, HY, eye, D, sun, g, l, obj, smooth, mats, box, pu, pv, skin, door, lift, count, W, H, pen, y0: level, land } = P, M = Math.ceil(9 * Math.max(1, pen)), NZ = land.N;
     const y0 = Math.max(0, top - M), y1 = Math.min(H, bottom + M), rows = y1 - y0, size = W * rows, [lx, ly, lz] = sun;
     const tri = new Int32Array(size), inv = new Float64Array(size), fill = new Uint8Array(size), turn = new Uint8Array(size);
     const other = new Uint8Array(size), mix = new Uint8Array(size), haze = new Uint8Array(size), rule = new Uint8Array(size), ink = new Uint8Array(size);
@@ -987,11 +1106,11 @@ const Brutalism = (() => {
         const q = Math.hypot(nx, ny, nz); soft = q < .85; if (q < .5) { nx = fx; ny = fy; nz = fz; } else { const s = (nx * fx + ny * fy + nz * fz < 0 ? -1 : 1) / q; nx *= s; ny *= s; nz *= s; }
       }
       const X = dx * t, Y = eye + dy * t, Z = t, isLand = id >= count, m = id >= 0 && !isLand ? mats[obj[id]] : 0;
-      const mat = id === GROUND || isLand && (soft || ny > .84) ? SAND : isLand ? ROCK : m === 0 ? CONCRETE : m === 1 ? ROCK : m === 2 ? PLANT : m === 3 ? FIGURE : m === 4 ? WIRE : m === 5 ? GLOW : PAINT;
-      const lit = nx * lx + ny * ly + nz * lz, e = .03 + t * 3e-5; let cast = false;
+      const mat = id === GROUND || isLand && soft ? SAND : isLand ? ROCK : m === 0 ? CONCRETE : m === 1 ? ROCK : m === 2 ? PLANT : m === 3 ? FIGURE : m === 4 ? WIRE : m === 5 ? GLOW : PAINT;
+      const lit = nx * lx + ny * ly + nz * lz, e = isLand ? .8 + t * .004 : .03 + t * 3e-5; let cast = false;
       if (lit > .02 && t < D * 9) { const ox = X + fx * e, oy = Y + fy * e, oz = Z + fz * e; cast = g.cast(ox, oy, oz, lx, ly, lz, true, 1e9) || l.cast(ox, oy, oz, lx, ly, lz, true, 1e9); }
       const dark = lit <= .02 || cast;
-      const tone = mat === FIGURE || mat === WIRE ? 3 : mat === GLOW ? 0 : mat === SAND ? (dark ? 2 : lit < .3 ? 1 : 0) : mat === PLANT ? (dark ? 2 : 1) : dark ? (ny < -.3 || lit < -.5 ? 3 : 2) : lit > .5 || ny > .9 ? 0 : 1;
+      const tone = mat === FIGURE || mat === WIRE ? 3 : mat === GLOW ? 0 : mat === SAND ? (dark ? 2 : lit < .3 ? 1 : 0) : mat === PLANT ? (dark ? 2 : 1) : dark ? (mat !== ROCK && (ny < -.3 || lit < -.5) ? 3 : 2) : lit > (mat === ROCK ? .34 : .5) || ny > .9 ? 0 : 1;
       S.id = id; S.t = t; S.fill = tone | mat << 2; S.X = X; S.Y = Y; S.Z = Z; S.fx = fx; S.fy = fy; S.fz = fz; S.ny = ny;
       // Which way the shade is ruled: cast shadows upright, faces by the way they turn, ground level.
       S.turn = mat === SAND ? 2 : ny < -.5 || ny > .8 ? 2 : cast ? 3 : nx < 0 ? 0 : 1;
@@ -1014,6 +1133,9 @@ const Brutalism = (() => {
       const { id, X, Y, Z, t } = S, mat = S.fill >> 2; let a = 0;
       if (id < 0 && id !== GROUND || mat > ROCK) return 0;
       if (mat === SAND) {
+        if (land.kind === 'pan') { // where the water used to come to, year by year
+          const f = (x, z) => NZ.fbm(x / 420 + 3, z / 260, 2) * 60 + z / 34, p = f(X, Z); slide(x, y); const gr = Math.hypot(f(q[0], q[2]) - p, f(q[3], q[5]) - p) || 1; return S.fy > .2 ? ladder(p, gr, 1, 13 * pen, .42 * pen) * .95 : 0;
+        }
         const patch = clamp((NZ.fbm(X / 70 + 9, Z / 45, 2) - .47) * 7);
         if (patch > 0 && t < D * 1.3) { const f = (x, z) => z + 5 * NZ.n(x / 13, z / 21) + 1.4 * NZ.n(x / 3.7, z / 6), p = f(X, Z), k = Math.max(1e-6, eye) * F, gr = t * t / k; slide(x, y); const r = Math.hypot(f(q[0], q[2]) - p, f(q[3], q[5]) - p) || gr; if (S.fy > .2) a = ladder(p, r, .55, 8 * pen, .36 * pen) * patch * .75; }
         return a;
@@ -1022,10 +1144,6 @@ const Brutalism = (() => {
       if (mat === ROCK) {
         const steep = clamp((.86 - S.ny) * 8), grad = Math.hypot(q[1] - Y, q[4] - Y) || 1e-6;
         if (id >= count) a = ladder(Y + 2.2 * NZ.n(X / 31, Z / 31), grad, 1.5, 9 * pen, .36 * pen) * steep * .8;
-        if (t < D * 1.8) { // joints and cracks
-          const s = id >= count ? 26 : 7, f = (x, y, z) => (x * .8 + z * .6) / s + .9 * NZ.n(y / (s * 1.6), (x - z) / (s * 6)), v = f(X, Y, Z), gr = Math.hypot(f(q[0], q[1], q[2]) - v, f(q[3], q[4], q[5]) - v) || 1;
-          const on = clamp((NZ.n(Math.round(v) * 7.3 + 40, Y / s * .55) - .65) * 9) * (id < count ? 1 : steep); if (on && gr < .12 && (id < count || steep > 0)) a = Math.max(a, cover(nearest(v) / gr, .5 * pen) * on * 1.5);
-        }
         return a;
       }
       if (!pv[id]) return 0;
@@ -1042,7 +1160,7 @@ const Brutalism = (() => {
         else if (s === 2 && iv & 1) { d = (Math.abs(qv - .5) - .24) * pxv; reveal = (.74 - qv) * pxv; if (d < 0) a = Math.max(a, cover(nearest(cu * 2) * pxu / 2, .4 * pen)); }
         else if (s === 3 && iv % 5) { d = (Math.abs(qu - .5) - .15) * pxu; if (iv % 5 === 1) d = Math.max(d, (.2 - qv) * pxv); if (iv % 5 === 4) d = Math.max(d, (qv - .8) * pxv); reveal = (qu - .35) * pxu; }
       }
-      const o2 = obj[id], iu = Math.floor(cu), odd = s ? 1 : hash(iu * 31 + o2, iv * 17 + o2 * 7); let kind = s === 4 ? 1 : s === 5 && iv % 5 && iv % 5 < 4 ? 2 : odd < .016 ? 1 + Math.floor(odd / .016 * 3) : 0, slat = false;
+      const o2 = obj[id], iu = Math.floor(cu), odd = s ? 1 : hash(iu * 31 + o2, iv * 17 + o2 * 7); let kind = s === 4 ? 1 : s === 5 && iv % 5 && iv % 5 < 4 ? 2 : odd < .006 ? 1 + Math.floor(odd / .006 * 3) : 0, slat = false;
       if (kind && pxu > 12 * pen && pxv > 9 * pen && iv > 0 && b < tall - pv[id] * 1.2) { // ports, louvres and hatches
         const eu = (qu - .5) * pxu, ev = (qv - .5) * pxv, small = Math.min(pxu, pxv);
         if (kind === 1) { const c = Math.hypot(eu, ev); d = c - small * .27; reveal = 1e9; a = Math.max(a * +(c > small * .42), cover(Math.abs(c - small * .38), .42 * pen)); }
@@ -1050,7 +1168,7 @@ const Brutalism = (() => {
         else { const e = Math.max(Math.abs(eu) - small * .3, Math.abs(ev) - small * .36); if (e < 1) a = Math.max(cover(Math.abs(e), .5 * pen) * 1.5, clamp(1.4 * pen + .5 - Math.hypot(eu - small * .18, ev))); }
       }
       if (door[id]) { // a portal on the ground line, in a plain surround
-        const h = level - box[o + 1] + door[id], w = door[id] * .26, e = Math.max((Math.abs(u) - w) / gu, (b - h) / gv), f = Math.max((Math.abs(u) - w * 1.7) / gu, (b - h - w * .7) / gv);
+        const up = lift[id], h = level - box[o + 1] + door[id] + up, w = door[id] * .26, sill = up ? (h - door[id] - b) / gv : -1e9, e = Math.max((Math.abs(u) - w) / gu, (b - h) / gv, sill), f = Math.max((Math.abs(u) - w * 1.7) / gu, (b - h - w * .7) / gv, up ? sill - w * .3 / gv : -1e9);
         if (f < 1) { slat = false; kind = 9; a = cover(Math.abs(f), .5 * pen); d = e; reveal = Math.min((u + w) / gu, (h - b) / gv); }
       }
       if (d < 1) {
@@ -1113,6 +1231,7 @@ const Brutalism = (() => {
       const p1 = extend(b, x, y), p2 = extend(a, x2, y2), p = wi - p1, r = p2 - wj, w = Math.max(wi, wj);
       if (p * r > 0 && Math.min(Math.abs(p), Math.abs(r)) > w * (land ? .02 : same && smooth[a] ? .03 : .004)) {
         if ((near === i ? ma : mb) === 4) continue; // a wire is already a line
+        if (land && first[near] >> 2 === SAND && first[far] >> 2 === SAND && inv[far] > inv[near] * .72) continue; // no broken dashes across open sand
         if (land && inv[far] > inv[near] * .9 || soft && same) continue; // ripples, not ridges
         const e = near === i ? edge(a, cx, cy, dx, dy) : edge(b, dx, dy, cx, cy), s = e ? (near === i ? e[0] : 1 - e[0]) : .5;
         const deep = clamp((1 - inv[far] / inv[near]) * 9 - .3) * clamp(2.2 - 1 / (inv[near] * D)), half = soft ? .34 * pen : thin + (heavy - thin) * deep;
@@ -1187,13 +1306,7 @@ const Brutalism = (() => {
     Blueprint: { ink: '#eef5ff', paint: ['#dbe8fa', '#b9d0ee', '#7fa5d6', '#4a7cba'], haze: '#2a5fa8', line: 1.25, sky: ['#1d4f98', '#2a61ae', '#dbe8fa'], sand: ['#1f529c', '#1c4c93', '#194586', '#143a74'], concrete: ['#2c66b4', '#245aa5', '#1a4889', '#0e2f63'], rock: ['#235aa4', '#1f5197', '#194486', '#133871'], plant: ['#2c66b4', '#245aa5', '#1a4889', '#143a74'], figure: ['#eef5ff'] },
     Rust: { ink: '#1c0b0a', paint: ['#3f8f88', '#357c78', '#28595a', '#1b3d40'], haze: '#d9a58c', sky: ['#d8b69c', '#f2e2d0', '#c43a22'], sand: ['#cf7a54', '#bf6846', '#964a36', '#642e26'], concrete: ['#e6dcd2', '#cbbcb0', '#94827c', '#3c2c2c'], rock: ['#a8432c', '#943724', '#6c2620', '#471818'], plant: ['#8a8a64', '#747552', '#50523c', '#34362a'], figure: ['#1f0f10'] },
   };
-  // What the planning commission will see.
-  function caption(seed, kind, land) {
-    const r = stream(seed, 'caption'), jobs = { ziggurat: ['Municipal Offices', 'Hall of Permits', 'Administrative Terrace'], slabs: ['Garden Apartments', 'Executive Towers', 'Residential Towers'], inverted: ['Public Library', 'Museum of Progress', 'Branch Library No. 9'], wall: ['Water & Power Building', 'Civic Center', 'Unified School District'], gate: ['Main Gate', 'Gateway Plaza', 'Toll Plaza'], drums: ['Recreation Center', 'Community Center', 'Grain Exchange'], frame: ['Terrace Apartments', 'Bachelor Apartments', 'Convention Hotel'], massif: ['Medical Center', 'Junior College', 'Department of Records'], orb: ['Planetarium', 'All-Faiths Chapel', 'Weather Bureau'], wedges: ['Performing Arts Center', 'Savings & Loan', 'Bowling Alley'], mall: ['Regional Shopping Center', 'Shopping Center & Bowl', 'Department Store'], sieve: ['Parking Structure', 'Telephone Exchange', 'Ventilation Authority'] };
-    const first = { mesa: ['Mesa', 'Table Rock'], range: ['Sierra', 'Summit'], granite: ['Boulder', 'Stone'], spires: ['Pinnacle', 'Needle'], canyon: ['Canyon', 'Arroyo'], dunes: ['Dune', 'Sandy'] }[land] || ['Desert'];
-    const place = `${r.pick([...first, 'Olympus', 'Hellas', 'Rancho', 'Sunny', 'Mariner'])} ${r.pick(['Vista', 'Heights', 'Park', 'Estates', 'Terrace', 'Hills', 'Acres', 'Glen'])}`;
-    return { title: r.pick(jobs[kind] || ['Civic Center']), place: `${place}, ${r.pick(['Unit', 'Phase', 'Tract'])} ${r.i(2, 48)}`, status: r.pick(['Proposed', 'Preliminary', 'For approval', 'Revised', 'Not to scale', 'View from parking lot']), date: `${r.pick(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'])} ${r.i(3, 28)} ${r.i(1959, 1969)}`, by: r.pick('ABCDEFGHJKLMNPRSTW'.split('')) + '.' + r.pick('ABCDEFGHJKLMNPRSTW'.split('')) + '.', sheet: `A-${r.i(1, 40)}` };
-  }
+  PALETTES.Airless = { ink: '#050505', paint: ['#d8432f', '#b83a2a', '#7e2a20', '#4a1b16'], haze: '#8d8d90', clear: true, sky: ['#0b0b0e', '#c9ccd0', '#fffdf4'], sand: ['#e9e8e4', '#d2d1cd', '#77777a', '#46464a'], concrete: ['#ffffff', '#dddddc', '#6d6d72', '#17171a'], rock: ['#bdbcb9', '#9f9e9c', '#555558', '#2c2c30'], plant: ['#a9a9a6', '#8c8c8a', '#4c4c4e', '#2a2a2c'], figure: ['#d8432f'], glow: ['#fff1c4', '#e8c67a'] };
   const NEUTRAL = { hue: 0, warmth: 0, contrast: 0, haze: 0 };
 
   // Adjust in Oklab, where equal steps look equal. hue in degrees; the rest run -100..100.
@@ -1211,7 +1324,7 @@ const Brutalism = (() => {
     };
     const fills = new Float32Array(64 * 3), fog = new Float32Array(256), h = Math.pow(4, haze / 100) - (haze <= -100 ? .25 : 0);
     [pal.sky, pal.sand, pal.concrete, pal.rock, pal.plant, pal.figure, pal.glow || [pal.concrete[3]], pal.wire || [pal.ink], pal.paint || pal.concrete].forEach((c, m) => { for (let t = 0; t < 4; t++) fills.set(tune(c[Math.min(t, c.length - 1)]), (m * 4 + t) * 3); });
-    for (let i = 0; i < 256; i++) fog[i] = 1 - Math.pow(1 - i / 255, h);
+    for (let i = 0; i < 256; i++) fog[i] = 1 - Math.pow(1 - i / 255, pal.clear ? h - 1 > 0 ? h - 1 : 0 : h);
     return { fills, fog, ink: tune(pal.ink, true), haze: tune(pal.haze), line: pal.line || 1 };
   }
 
@@ -1228,11 +1341,21 @@ const Brutalism = (() => {
     return rgba;
   }
 
-  const A = 'ash basalt bone brine cinder clay dune dust ember flint gravel iron lime ochre quartz rust salt sand slate umber'.split(' ');
-  const Z = 'arch bastion bunker citadel court dam dome gate hall keep plinth pylon ramp silo slab spire stair tower vault wall'.split(' ');
-  const randomSeed = () => { const p = l => l[Math.floor(Math.random() * l.length)]; return `${p(A)}-${p(Z)}-${100 + Math.floor(Math.random() * 900)}`; };
+  const words = {
+    adj: 'postponed borrowed reluctant obedient nocturnal provisional unlicensed hollow patient second ninth forbidden misfiled carbonated upholstered tidal decommissioned drowsy inaudible inherited magnetic insolvent weightless polite apocryphal unfinished sunburnt ceremonial leftover clandestine velvet mineral retired overdue convex forgetful sleepless radiant abridged hypothetical'.split(' '),
+    place: 'cistern ziggurat observatory granary embassy reliquary turbine colonnade orphanage cathedral switchboard aqueduct bathhouse mezzanine silo planetarium customs-house vestibule labyrinth ossuary refinery amphitheater antechamber signal-box archive elevator lighthouse seminary boiler-room monolith parapet conservatory substation cloister ballroom'.split(' '),
+    stuff: 'salt wasps static moths thunder glass rumor honey arithmetic smoke mercury fog velvet gravel echoes ozone sleep vinegar copper pollen silence ink locusts brine amber lightning teeth dial-tones varnish cumin'.split(' '),
+    who: 'viceroy beekeeper cartographer understudy somnambulist archivist ferryman geologist oracle locksmith admiral choirmaster stenographer astronomer widow janitor heretic falconer surveyor ventriloquist'.split(' '),
+    verb: 'eats dreams-of forgets remembers borrows outlives apologizes-to swallows rehearses inherits misplaces counts'.split(' '),
+  };
+  function randomSeed(numbered) {
+    const p = k => words[k][Math.floor(Math.random() * words[k].length)].replace(/-/g, ' '), an = v => (/^[aeiou]/.test(v) ? 'an ' : 'a ') + v, forms = [
+      () => `${p('adj')} ${p('place')}`, () => `${p('adj')} ${p('place')}`, () => `the ${p('who')}'s ${p('place')}`, () => `${p('place')} of ${p('stuff')}`, () => `${p('adj')} ${p('place')} of ${p('stuff')}`, () => `${an(p('place'))} for ${p('stuff')}`,
+      () => `the ${p('place')} ${p('verb')} ${p('stuff')}`, () => `${p('stuff')} under the ${p('place')}`, () => `the ${p('adj')} ${p('who')}`, () => { const a = p('stuff'); let b = a; while (b === a) b = p('stuff'); return `${a} and ${b}`; }, () => `no ${p('stuff')} in the ${p('place')}`, () => `${an(p('who'))} made of ${p('stuff')}`, () => `last ${p('place')} before the ${p('stuff')}`];
+    return forms[Math.floor(Math.random() * forms.length)]() + (numbered ? ' ' + Math.floor(2 + Math.random() * 998) : '');
+  }
 
-  return { W, H, LAYERS, compose, prepare, band, render, paint, mixInk, PALETTES, caption, kinds: Object.keys(heroes), randomSeed };
+  return { W, H, LAYERS, compose, prepare, band, render, paint, mixInk, PALETTES, kinds: Object.keys(heroes), randomSeed };
 })();
 </script>
 
@@ -1247,7 +1370,7 @@ const Brutalism = (() => {
     let key = '', P;
     onmessage = e => { const { id, seed, scale, sky, building, top, bottom } = e.data, k = scale + '|' + sky + '|' + building + '|' + seed;
       if (k !== key) { P = Brutalism.prepare(seed, scale, sky, building); key = k; }
-      const px = Brutalism.band(P, top, bottom); postMessage({ id, top, px, kind: P.kind, land: P.land.kind }, [px.buffer]); };`;
+      const px = Brutalism.band(P, top, bottom); postMessage({ id, top, px }, [px.buffer]); };`;
   const crew = [];
   try {
     const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
@@ -1260,27 +1383,23 @@ const Brutalism = (() => {
   function lay({ top, px }) { const data = ctx.createImageData(view.width, px.length / B.LAYERS / view.width); B.paint({ px }, data.data, ink); ctx.putImageData(data, 0, top); }
   function done(strip) {
     if (strip.id !== job.id) return; // left over from the previous seed
-    if (!job.strips.length) { job.kind = strip.kind; job.land = strip.land; plate(); }
-    job.strips.push(strip); lay(strip);
+    job.strips.push(strip); lay(strip); if (job.strips.length === 1) plate();
     const pc = Math.round(job.strips.length / job.total * 100); $('status').textContent = pc < 100 ? pc + '%' : ''; $('bar').firstChild.style.width = pc + '%'; $('bar').className = pc < 100 ? '' : 'idle';
     $('save').disabled = pc < 100;
   }
 
-  // The title block: a strip of paper under the drawing.
-  const strip = () => $('title').checked ? Math.round(view.width * .046) : 0;
+  // The footer: a strip of paper under the drawing, with the seed on it.
+  const strip = () => $('title').checked ? Math.round(view.width * .036) : 0;
   function plate() {
-    const h = strip(); if (!h || !job.kind) return;
-    const W = view.width, y = view.height - h, u = h / 100, css = v => `rgb(${v.map(Math.round).join(',')})`, c = B.caption(job.seed, job.kind, job.land), face = (px, w = 500) => `${w} ${px * u}px Futura, "Century Gothic", "Avenir Next", "Trebuchet MS", sans-serif`;
-    ctx.fillStyle = css([...ink.fills.slice(24, 27)]); ctx.fillRect(0, y, W, h); ctx.fillStyle = ctx.strokeStyle = css(ink.ink); ctx.fillRect(0, y, W, 3 * u); ctx.textBaseline = 'alphabetic';
-    const put = (t, x, dy, f, gap) => { ctx.font = f; ctx.letterSpacing = gap * u + 'px'; ctx.fillText(t, x, y + dy * u); };
-    put(c.title.toUpperCase(), 34 * u, 54, face(39), 7); put(c.place.toUpperCase(), 35 * u, 84, face(20), 5);
-    let x = W - 34 * u; const cells = [['SHEET', c.sheet], ['DRAWN', c.by], ['DATE', c.date], ['STATUS', c.status], ['FILE', job.seed.length > 26 ? job.seed.slice(0, 25) + '…' : job.seed]];
-    for (const [k, v] of cells) { ctx.font = face(24); ctx.letterSpacing = 2 * u + 'px'; const w = Math.max(ctx.measureText(v.toUpperCase()).width, 90 * u) + 44 * u; if (x - w < W * .42) break; x -= w; ctx.fillRect(x, y + 14 * u, 1.6 * u, h - 28 * u); put(k, x + 22 * u, 38, face(14), 3); put(v.toUpperCase(), x + 22 * u, 72, face(24), 2); }
+    const h = strip(); if (!h || !job.strips.length) return;
+    const W = view.width, y = view.height - h, u = h / 100, css = v => `rgb(${v.map(Math.round).join(',')})`;
+    ctx.fillStyle = css([...ink.fills.slice(24, 27)]); ctx.fillRect(0, y, W, h); ctx.fillStyle = css(ink.ink); ctx.fillRect(0, y, W, 3.6 * u);
+    ctx.font = `500 ${40 * u}px Futura, "Century Gothic", "Avenir Next", "Trebuchet MS", sans-serif`; ctx.letterSpacing = 5 * u + 'px'; ctx.textBaseline = 'middle'; ctx.fillText(job.seed, 44 * u, y + 54 * u, W - 88 * u);
   }
 
   const trail = [];
   function draw(seed, back) {
-    seed = seed.trim() || B.randomSeed(); $('seed').value = seed;
+    seed = seed.trim() || B.randomSeed($('numbers').checked); $('seed').value = seed;
     if (!back && job.seed && job.seed !== seed) trail.push(job.seed); $('back').disabled = !trail.length;
     const scale = +$('size').value, sky = $('sky').value, building = $('building').value, W = B.W * scale, H = B.H * scale, n = Math.min(50, H / 20), queue = [];
     view.width = W; view.height = H + strip();
@@ -1288,7 +1407,7 @@ const Brutalism = (() => {
     job = { id, seed, scale, queue, total: n, strips: [] };
     $('status').textContent = '0%'; $('bar').className = ''; $('bar').firstChild.style.width = 0; $('save').disabled = true; fit(); note();
     if (crew.length) crew.forEach(hand);
-    else setTimeout(() => { const P = B.prepare(seed, scale, sky, building); (function next() { const b = queue.shift(); if (!b || job.id !== id) return; done({ id, top: b.top, px: B.band(P, b.top, b.bottom), kind: P.kind, land: P.land.kind }); setTimeout(next); })(); });
+    else setTimeout(() => { const P = B.prepare(seed, scale, sky, building); (function next() { const b = queue.shift(); if (!b || job.id !== id) return; done({ id, top: b.top, px: B.band(P, b.top, b.bottom) }); setTimeout(next); })(); });
   }
 
   // Colour only repaints what is already drawn, at most once a frame.
@@ -1306,18 +1425,18 @@ const Brutalism = (() => {
     l.append(r, s); $('colours').append(l); r.addEventListener('change', () => { colour = name; recolour(); note(); });
   }
 
-  const names = { ziggurat: 'Ziggurat', slabs: 'Slab towers', inverted: 'Inverted pyramid', wall: 'Wall', gate: 'Gate', drums: 'Drums', frame: 'Plug-in towers', massif: 'Massif', orb: 'Orb', wedges: 'Wedges', mall: 'Shopping center', sieve: 'Perforated slab' };
+  const names = { ziggurat: 'Ziggurat', slabs: 'Slab towers', inverted: 'Inverted pyramid', wall: 'Wall', gate: 'Gate', drums: 'Drums', frame: 'Plug-in towers', massif: 'Massif', orb: 'Orb', wedges: 'Wedges', pavilion: 'Pavilion', hall: 'Colonnade', works: 'Works', sieve: 'Perforated slab' };
   for (const k of B.kinds) $('building').add(new Option(names[k] || k, k));
 
   // The address holds the whole recipe: seed first, then anything changed from the default.
   function note() {
-    const q = [encodeURIComponent(job.seed)]; for (const d of ['sky', 'building']) if ($(d).value !== 'seed') q.push(d + '=' + $(d).value); if (!$('title').checked) q.push('title=off'); if (colour !== 'Bone') q.push('color=' + colour);
+    const q = [encodeURIComponent(job.seed)]; for (const d of ['sky', 'building']) if ($(d).value !== 'seed') q.push(d + '=' + $(d).value); if (!$('title').checked) q.push('footer=off'); if (colour !== 'Bone') q.push('color=' + colour);
     for (const d of DIALS) if (+$(d).value) q.push(d + '=' + $(d).value);
     try { history.replaceState(null, '', '#' + q.join('&')); } catch {}
   }
   function read() {
     const [seed, ...rest] = location.hash.slice(1).split('&'), q = Object.fromEntries(rest.map(v => v.split('=')));
-    $('sky').value = ['sun', 'moons', 'empty'].includes(q.sky) ? q.sky : 'seed'; $('building').value = B.kinds.includes(q.building) ? q.building : 'seed'; $('title').checked = q.title !== 'off'; choose(q.color); for (const d of DIALS) $(d).value = +q[d] || 0;
+    $('sky').value = ['sun', 'moons', 'empty'].includes(q.sky) ? q.sky : 'seed'; $('building').value = B.kinds.includes(q.building) ? q.building : 'seed'; $('title').checked = q.footer !== 'off'; choose(q.color); for (const d of DIALS) $(d).value = +q[d] || 0;
     recolour(); try { return decodeURIComponent(seed); } catch { return ''; }
   }
 
@@ -1339,10 +1458,10 @@ const Brutalism = (() => {
   }
 
   $('controls').addEventListener('submit', e => { e.preventDefault(); draw($('seed').value); });
-  $('random').addEventListener('click', () => draw(B.randomSeed()));
+  $('random').addEventListener('click', () => draw(B.randomSeed($('numbers').checked)));
   $('back').addEventListener('click', () => { if (trail.length) draw(trail.pop(), true); });
   $('title').addEventListener('change', () => { view.height = view.width * B.H / B.W + strip(); fit(); job.strips.forEach(lay); plate(); note(); });
-  addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === 'ArrowRight') { e.preventDefault(); draw(B.randomSeed()); } if (e.key === 'ArrowLeft') { e.preventDefault(); $('back').click(); } });
+  addEventListener('keydown', e => { if (e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === 'ArrowRight') { e.preventDefault(); draw(B.randomSeed($('numbers').checked)); } if (e.key === 'ArrowLeft') { e.preventDefault(); $('back').click(); } });
   for (const id of ['size', 'sky', 'building']) $(id).addEventListener('change', () => draw(job.seed));
   for (const d of DIALS) { $(d).addEventListener('input', recolour); $(d).addEventListener('change', note); }
   $('reset').addEventListener('click', () => { for (const d of DIALS) $(d).value = 0; recolour(); note(); });
