@@ -25,7 +25,8 @@ for (const name of Object.keys(B.PALETTES)) for (const v of [-100, 0, 100]) {
 // Every kind of building can be asked for, and gets built.
 for (const k of B.kinds) { const p = B.render('kind', .5, 'seed', k); assert.equal(p.kind, k); let n = 0; for (let i = 0; i < p.px.length; i += B.LAYERS) if (p.px[i] >> 2 === 2) n++; assert(n > 1500, k + ' is missing'); }
 
-{ const seen = new Set(); for (let i = 0; i < 400; i++) { const v = B.randomSeed(); assert(v.length > 5 && v.length < 60 && !/undefined|-/.test(v), v); seen.add(v); } assert(seen.size > 370, 'names repeat too often'); }
+{ const seen = new Set(); let digits = 0; const N = 20000; for (let i = 0; i < N; i++) { const v = B.randomSeed(); assert(v.length > 4 && v.length < 44 && !/undefined|_|^(a|an|the) /.test(v), v); seen.add(v); if (/\d/.test(v)) digits++; }
+  assert(seen.size > N * .97, 'names repeat: ' + seen.size); assert(digits > N * .08 && digits < N * .12, 'numbers: ' + digits); }
 
 assert(same(B.render('Dune Seven', .5), B.render('DUNE SEVEN', .5)), 'capitals make no difference');
 for (const v of ['salt', 'an embassy for salt', '7']) { const f = B.figures(v, B.prepare(v, .5)); assert(/^[0-9A-F]{8}$/.test(f.mark) && f.kind > 0 && f.land > 0 && f.accent >= 0, v); for (const k of ['az', 'el', 'range', 'eye', 'lens', 'high', 'batter', 'pitch', 'turn', 'pieces']) assert(Number.isFinite(f[k]), v + ' ' + k); }

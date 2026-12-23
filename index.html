@@ -41,7 +41,7 @@
   .tick input, #colours input { position: absolute; opacity: 0; width: 1px; height: 1px; }
   .tick span { width: var(--h); height: var(--h); border: 1.5px solid var(--ink); background: var(--paper); display: grid; place-items: center; cursor: pointer; }
   .tick input:checked + span { background: var(--ink); color: #fff; }
-  #colours label { min-width: 0; position: relative; } #colours span { display: block; height: var(--h); border: 1.5px solid var(--ink); cursor: pointer; }
+  #colours label { min-width: 0; position: relative; height: var(--h); display: grid; align-items: center; cursor: pointer; } #colours span { display: block; height: 16px; border: 1.5px solid var(--ink); cursor: pointer; }
   #colours input:checked + span { outline: 2px solid var(--mark); outline-offset: 1px; }
   .dial { display: flex; align-items: center; gap: 6px; min-width: 0; height: var(--h); }
   .dial input { appearance: none; -webkit-appearance: none; flex: 1; width: 0; min-width: 0; height: 100%; background: linear-gradient(var(--ink), var(--ink)) center / 100% 1.5px no-repeat; cursor: pointer; }
@@ -1355,18 +1355,33 @@ const Brutalism = (() => {
     return rgba;
   }
 
+  // Project names: half hardware, half humanities. Variety comes from structure and from
+  // broken and invented words, not only from the lists. No name opens with an article.
+  const list = t => t.trim().split(/\s+/).map(w => w.replace(/_/g, ' '));
   const words = {
-    adj: 'postponed borrowed reluctant obedient nocturnal provisional unlicensed hollow patient second ninth forbidden misfiled carbonated upholstered tidal decommissioned drowsy inaudible inherited magnetic insolvent weightless polite apocryphal unfinished sunburnt ceremonial leftover clandestine velvet mineral retired overdue convex forgetful sleepless radiant abridged hypothetical'.split(' '),
-    place: 'cistern ziggurat observatory granary embassy reliquary turbine colonnade orphanage cathedral switchboard aqueduct bathhouse mezzanine silo planetarium customs-house vestibule labyrinth ossuary refinery amphitheater antechamber signal-box archive elevator lighthouse seminary boiler-room monolith parapet conservatory substation cloister ballroom'.split(' '),
-    stuff: 'salt wasps static moths thunder glass rumor honey arithmetic smoke mercury fog velvet gravel echoes ozone sleep vinegar copper pollen silence ink locusts brine amber lightning teeth dial-tones varnish cumin'.split(' '),
-    who: 'viceroy beekeeper cartographer understudy somnambulist archivist ferryman geologist oracle locksmith admiral choirmaster stenographer astronomer widow janitor heretic falconer surveyor ventriloquist'.split(' '),
-    verb: 'eats dreams-of forgets remembers borrows outlives apologizes-to swallows rehearses inherits misplaces counts'.split(' '),
+    lore: list(`elegy palinode lacuna marginalia antiphon caesura threnody apocrypha penumbra litany aubade nocturne codex chiasmus sibyl lethe orpheus icarus cassandra ovid sappho heraclitus lucretius zeno boethius hecate charon tiresias antigone vesper canticle eclogue georgic stanza enjambment palimpsest colophon incunabula anaphora aporia catharsis hamartia hubris peripety anagnorisis strophe epode dithyramb villanelle sestina madrigal requiem compline matins lauds psalter breviary gloss exegesis hermeneut syllogism enthymeme zeugma litotes synecdoche metonym ellipsis errata addendum ibid proem envoi cento pastoral idyll satyr daphne ariadne philoctetes lysistrata persephone hesperus ultima_thule arcadia elysium golgotha babel nineveh carthage ilium ithaca tartarus parnassus helicon plotinus hypatia abelard petrarch cavafy mimesis tenebrae pieta triptych grisaille sfumato contrapposto pentimento cartouche frieze memento vanitas`),
+    part: list(`manifold gasket flange intake culvert bulkhead stator busbar plenum sluice gantry baffle truss weir condenser damper coupling shim trunnion gimbal spillway caisson penstock armature solenoid grommet ferrule spandrel purlin lintel corbel pylon revetment cofferdam sump scupper downcomer riser header lateral bypass interlock relay shunt rheostat thermocouple transducer waveguide klystron magnetron cavity collimator dewar cryostat autoclave retort crucible hopper chute conveyor windlass capstan bollard fairlead turnbuckle clevis detent escapement governor flywheel crankcase journal bearing bushing sleeve collar yoke cradle pedestal plinth footing pile raft membrane diaphragm bellows impeller diffuser scrubber separator settling_tank standpipe hydrant louver soffit fascia parapet expansion_joint cold_joint formwork rebar tendon anchorage`),
+    state: list(`lateral inverted sealed dry cold blind deferred shunted nominal passive redundant annealed slack floating cantilevered prestressed ungrounded isolated bypassed quiescent decoupled derated throttled purged drained evacuated oblique transverse axial skewed truncated folded nested mirrored offset countersunk recessed submerged buried exposed unlined uncured cured scored split tapered stepped staggered interrupted intermittent continuous reversible irreversible provisional interim residual latent ambient tacit surplus orphaned mothballed demobilized unclaimed`),
+    mood: list(`halcyon vespertine lachrymal orphic pelagic crepuscular numinous saturnine mercurial elegiac sublunary inchoate ineffable antediluvian penitent contrite apostate heretical canonical pastoral bucolic stygian lapidary sibylline delphic hermetic gnostic platonic eleatic stoic ascetic cloistered votive funerary ossuary nuptial filial prodigal quixotic faustian byzantine hibernal estival autumnal diurnal somnolent insomniac amnesiac aphasic glossolalic oracular plaintive wistful rueful unrequited unsent posthumous anonymous attributed pseudonymous untranslated`),
+    stuff: list(`salt brine tallow graphite ozone mercury pumice gypsum bitumen lampblack vellum beeswax camphor amber bakelite selenium cinnabar antimony bismuth borax alum lye quicklime slag clinker ash soot silt loess marl basalt obsidian mica talc chalk ochre verdigris shellac pitch resin rosin paraffin naphtha ether helium argon xenon tritium deuterium heavy_water static fog dew rime hoarfrost smoke echo hum dusk`),
+    note: list(`by_others to_remain not_used load-bearing left_hand unwitnessed see_note typical do_not_scale approximate field_verify no_return in_situ as_built as_found not_in_contract not_shown hold spare dead_end void match_existing abandon_in_place remove_and_salvage for_reference_only superseded reissued withdrawn pending_grief out_of_true true_north no_drawing other_side_similar opposite_hand protect_in_place existing refused at_rest under_protest beyond unattended for_the_duration`),
+    head: list(`noct litho palim thermo hydro crypto psycho umbra pneuma hiero chrono myco sono helio seleno necro oneiro mnemo lachry vesper aero cata meta para peri iso hypo hyper endo exo xeno auto theo logo melo patho somni luci ferro magneto pyro cryo baro tele omni nihil`),
+    tail: list(`stat clave drome phage graph lith scope trope sonde gyre valve duct flux phone gram meter tron cline sphere thane plex type mance pause stasis crat pyre glyph nome dyne cyte vane lux morph taph`),
   };
   function randomSeed() {
-    const p = k => words[k][Math.floor(Math.random() * words[k].length)].replace(/-/g, ' '), an = v => (/^[aeiou]/.test(v) ? 'an ' : 'a ') + v, forms = [
-      () => `${p('adj')} ${p('place')}`, () => `${p('adj')} ${p('place')}`, () => `the ${p('who')}'s ${p('place')}`, () => `${p('place')} of ${p('stuff')}`, () => `${p('adj')} ${p('place')} of ${p('stuff')}`, () => `${an(p('place'))} for ${p('stuff')}`,
-      () => `the ${p('place')} ${p('verb')} ${p('stuff')}`, () => `${p('stuff')} under the ${p('place')}`, () => `the ${p('adj')} ${p('who')}`, () => { const a = p('stuff'); let b = a; while (b === a) b = p('stuff'); return `${a} and ${b}`; }, () => `no ${p('stuff')} in the ${p('place')}`, () => `${an(p('who'))} made of ${p('stuff')}`, () => `last ${p('place')} before the ${p('stuff')}`];
-    return forms[Math.floor(Math.random() * forms.length)]() + (Math.random() < .1 ? ' ' + Math.floor(2 + Math.random() * 998) : '');
+    const pick = a => a[Math.floor(Math.random() * a.length)], p = k => pick(words[k]), L = () => pick([...'BCDFGHJKLMNPRTVX']), n = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+    const coin = () => { const a = p('head'), b = p('tail'); return a.at(-1) === b[0] ? a + b.slice(1) : /[^aeiour]$/.test(a) && /^[^aeiouy]/.test(b) ? a + 'o' + b : a + b; };
+    const clip = w => { w = w.replace(/ .*/, ''); const m = w.match(/^[^aeiou]*[aeiou]+[^aeiou]{1,2}/); return m && m[0].length > 3 ? m[0] : w.slice(0, 4); };
+    const forms = [
+      () => `${p('mood')} ${p('part')}`, () => `${p('lore')} ${p('part')}`, () => `${p('state')} ${p('lore')}`, () => `${p('part')}, ${p('mood')}`, () => `${p('lore')}, ${p('note')}`, () => `${p('part')}, ${p('note')}`,
+      () => `${coin()} ${p('part')}`, () => `${coin()}, ${p('note')}`, () => `${p('state')} ${coin()}`, () => `${p('mood')} ${coin()}`, () => `${p('lore')}/${p('stuff')}`, () => `${coin()}/${p('stuff')}`,
+      () => `${p('stuff')} ${p('part')}, ${p('state')}`, () => `${p('mood')} ${p('stuff')} ${p('part')}`, () => `${clip(p('lore'))}-${p('part')}`, () => `${clip(p('part'))}-${clip(p('lore'))} ${p('part')}`, () => `${clip(p('mood'))}-${coin()}`,
+      () => `${p('lore')} ${p('part')} rev ${L()}`, () => `${p('part')} ${L()}: ${p('lore')}`, () => `${coin()} type ${L()}`, () => `${L()}${L()}-${p('lore')}`, () => `${p('part')} (${p('lore')})`, () => `${p('lore')} (${p('note')})`];
+    for (;;) {
+      let v = pick(forms)(); if (v.length > 34 || new Set(v.match(/[a-z]{3,}/g)).size < v.match(/[a-z]{3,}/g).length) continue;
+      if (Math.random() < .1) v += pick([() => ` ${n(11, 989)}`, () => `-${n(2, 9)}`, () => ` mk ${n(2, 9)}`, () => ` ${n(10, 89)}/${n(2, 9)}`, () => ` ${n(2, 48)}${L()}`])();
+      return v;
+    }
   }
 
   return { W, H, LAYERS, compose, prepare, band, render, paint, mixInk, PALETTES, figures, kinds: Object.keys(heroes), randomSeed };
