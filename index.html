@@ -1418,7 +1418,7 @@ const Brutalism = (() => {
   try {
     const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
     for (let i = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)); i > 0; i--) {
-      const w = new Worker(url); w.onmessage = e => { w.busy = false; done(e.data); hand(w); }; w.onerror = () => { $('status').textContent = 'Drawing failed'; }; crew.push(w);
+      const w = new Worker(url); w.onmessage = e => { w.busy = false; w.ran = true; done(e.data); hand(w); }; w.onerror = () => { if (crew.some(c => c.ran)) $('status').textContent = 'Drawing failed'; else if (crew.length) { crew.length = 0; if (job.queue) draw(job.seed, true); } }; crew.push(w); // some servers forbid workers: then one core does it all
     }
   } catch { crew.length = 0; }
   function hand(w) { if (w.busy || !job.queue || !job.queue.length) return; w.busy = true; w.postMessage(job.queue.shift()); }
