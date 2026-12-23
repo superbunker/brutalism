@@ -11,6 +11,7 @@
   body { background: #d9d5cb; color: var(--ink); font: 12px/1 ui-monospace, Menlo, Consolas, monospace; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
   #stage { flex: 1; min-height: 180px; width: 100%; display: flex; align-items: center; justify-content: center; }
   canvas { border: 1.5px solid var(--ink); background: #fff; display: block; cursor: zoom-in; }
+  canvas.done { background: var(--ink); } /* no pale hairline inside the border */
   #stage.close { display: block; overflow: auto; }
   #stage.close canvas { cursor: zoom-out; }
 
@@ -1403,7 +1404,8 @@ const Brutalism = (() => {
 <script>
 (() => {
   const $ = id => document.getElementById(id), B = Brutalism, DIALS = ['hue', 'warmth', 'contrast', 'haze'];
-  const view = $('view'), ctx = view.getContext('2d'), stage = $('stage');
+  const view = $('view'), ctx = view.getContext('2d', { willReadFrequently: true }), // plain memory: the graphics chip left hairlines between strips
+     stage = $('stage');
   let job = { id: 0, strips: [] }, colour = 'Bone', ink = B.mixInk(colour);
 
   // Each core plots strips of the sheet. Every worker rebuilds the scene from the seed.
@@ -1421,12 +1423,18 @@ const Brutalism = (() => {
   } catch { crew.length = 0; }
   function hand(w) { if (w.busy || !job.queue || !job.queue.length) return; w.busy = true; w.postMessage(job.queue.shift()); }
 
-  function lay({ top, px }) { const data = ctx.createImageData(view.width, px.length / B.LAYERS / view.width); B.paint({ px }, data.data, ink); ctx.putImageData(data, 0, top); }
+  function put(top, px) { const data = ctx.createImageData(view.width, px.length / B.LAYERS / view.width); B.paint({ px }, data.data, ink); ctx.putImageData(data, 0, top); }
+  // Some browsers soften the edge of each strip, so a sliver goes over every joint.
+  function joint(a, b) { const row = view.width * B.LAYERS, px = new Uint8Array(row * 4); px.set(a.px.subarray(-row * 2)); px.set(b.px.subarray(0, row * 2), row * 2); put(b.top - 2, px); }
+  function lay(s) {
+    const end = t => t.top + t.px.length / B.LAYERS / view.width, above = job.strips.find(t => end(t) === s.top), below = job.strips.find(t => t.top === end(s));
+    put(s.top, s.px); if (above) joint(above, s); if (below) joint(s, below);
+  }
   function done(strip) {
     if (strip.id !== job.id) return; // left over from the previous seed
     job.strips.push(strip); lay(strip); if (job.strips.length === 1) plate();
     const pc = Math.round(job.strips.length / job.total * 100); $('status').textContent = pc < 100 ? pc + '%' : ''; $('bar').firstChild.style.width = pc + '%'; $('bar').className = pc < 100 ? '' : 'idle';
-    $('save').disabled = pc < 100;
+    $('save').disabled = pc < 100; view.classList.toggle('done', pc === 100);
   }
 
   // The footer: a strip of paper under the drawing. If you have to ask, it is in the README.
@@ -1455,7 +1463,7 @@ const Brutalism = (() => {
     view.width = W; view.height = H + strip();
     const id = job.id + 1; for (let i = 0; i < n; i++) queue.push({ id, seed, scale, sky, building, top: Math.round(i * H / n), bottom: Math.round((i + 1) * H / n) });
     job = { id, seed, scale, sky, building, queue, total: n, strips: [] };
-    $('status').textContent = '0%'; $('bar').className = ''; $('bar').firstChild.style.width = 0; $('save').disabled = true; fit(); note();
+    $('status').textContent = '0%'; $('bar').className = ''; $('bar').firstChild.style.width = 0; $('save').disabled = true; view.classList.remove('done'); fit(); note();
     if (crew.length) crew.forEach(hand);
     else setTimeout(() => { const P = B.prepare(seed, scale, sky, building); (function next() { const b = queue.shift(); if (!b || job.id !== id) return; done({ id, top: b.top, px: B.band(P, b.top, b.bottom), fig: B.figures(seed, P) }); setTimeout(next); })(); });
   }
